@@ -64,12 +64,39 @@ Core definitions:
 ```bash
 pip install numpy matplotlib
 cd experiments
-python exp_multiscale.py
-python exp_crossing.py
-python exp_pressure.py
-python exp_combined.py
-python exp_all_en.py   # 英文图
+
+# 一键复现全部（推荐）
+python run_all.py
+
+# 或单独跑
+python exp_multiscale.py      # 多时间尺度
+python exp_crossing.py        # 轨迹交叉
+python exp_pressure.py        # 持续 vs 冲击
+python exp_combined.py        # 联合
+python exp_baseline.py        # 基线对照
+python exp_fair_compare.py    # 公平对照
+python exp_recall_compare.py  # recall 对照
+python exp_ablation.py        # 消融
+python exp_all_en.py          # 英文图
 ```
+
+### 消融结果（摘要）
+
+总保留量统一 50% 时，各变体的选择性（重要保留 / 普通保留）：
+
+| 变体 | 选择性 | 相对完整模型 |
+|---|---|---|
+| 完整（三层 + recall + affect） | 1.38× | — |
+| 去掉三层 | 1.29× | −6% |
+| 去掉 recall | 1.06× | **−24%** |
+| 去掉 affect | 1.24× | −10% |
+| 去掉三层和 recall | 0.88× | −36% |
+
+**结论：recall 重置是选择性的主要来源；三层结构贡献较小（−6%）；四维 affect 比三层更重要（−10% vs −6%）。**
+
+### 公平对照（摘要）
+
+同样的总保留量（50%）下，三层相对单层的选择性优势只有 **1.20×**；加入 recall 重置后达到 **1.38×**（相对单层 1.57×）。
 
 ---
 
