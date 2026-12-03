@@ -148,6 +148,58 @@ ds_i/dt = −(s_i − s_target_i)/τ_i + κ · Σ_j A_ij · (s_j − s_i)
 
 **Retention = recall frequency × negative valence × decay not reset.** Rumination is, mathematically, repeated trajectory reset.
 
+### 3.7 Recall as Encoding
+
+**Key difference from existing systems:** Mem0, A-Mem, etc. treat recall as a **read-only query**—the memory store is unchanged after retrieval. But in biological brains, **retrieval is encoding**: a recalled memory enters a labile state and is rewritten according to the current context and emotional state. This is memory reconsolidation.
+
+**In Dual-Stream, recall is not a query—it is encoding.** This is the source of the recall gain and of selective forgetting.
+
+#### Mechanism 1: Trigger Conditions
+
+Not every recall resets. A trajectory reset fires only when `salience > θs` or `arousal > θa`; casual "just thinking about it" does low-intensity micro-adjustment:
+
+```text
+if salience > θs or arousal > θa:
+    reset
+else:
+    s += ε · (peak − s)    # ε < 0.1
+```
+
+#### Mechanism 2: Reset Magnitude (Mood-Congruent Recall)
+
+```text
+s_new = s + γ · (peak − s)
+γ = γ0 · (1 + β · congruence(memory, mood))
+congruence = sign(memory.valence) · sign(mood)
+```
+
+Under a negative mood, negative memories get a larger γ—mood-congruent recall.
+
+#### Mechanism 3: Inhibitory Interneurons (Habituation)
+
+The graph has not only positive feedback edges (κ > 0) but also negative feedback edges. Over-recall activates the inhibitory edge, lowering `s_target` and accelerating decay.
+
+#### Boundary 1: Refractory Period + Dynamic Threshold
+
+- **Refractory**: at least `REFRACTORY` (6h) between resets; read-only meanwhile—mirrors the reconsolidation window.
+- **Dynamic threshold**: `Threshold = BASE · (1 + α·N)`, N = recent trigger count. Frequent triggering makes the system less responsive (neurotransmitter depletion).
+- **frequent_resets decays over time**, avoiding permanent bluntness.
+
+#### Boundary 2: Anti-Depression Safety Lock
+
+Mood is a global slow variable following an Ornstein-Uhlenbeck process:
+
+```text
+dMood/dt = θ · (μ_baseline − Mood) + σ · dW
+```
+
+No matter how strong the stimulus, Mood eventually drifts back to baseline. When `Mood < −0.8`, γ for negative memories is forced to 0.1×—preventing the "negative mood → negative memory reinforcement → more negative" loop.
+
+#### Boundary 3: Dishabituation
+
+- **Inhibitory edge half-life decay**: `w_inh(t) = w_inh(t0) · exp(−(t−t0)/τ_inh)`—stop recalling and the inhibition loosens. Time is the best medicine.
+- **High-salience breakthrough**: when `arousal > BREAKTHROUGH`, the inhibitory edge is zeroed—forced dishabituation.
+
 ---
 
 ## 4 Experiments
@@ -315,6 +367,25 @@ Starting from the full model (three-tier + recall reset + four-dimensional affec
 2. **The three-tier structure contributes little** (−6%) — it provides temporal texture, not selectivity.
 3. **Four-dimensional affect matters more than tiers** (−10% vs −6%) — state dimensions beat layer count.
 4. Removing everything (pure single-layer decay) gives 0.88× — below 1, meaning important events are recalled *less* (because they may occur earlier).
+
+### 4.7 Recall Mechanism Validation: Three Scenarios
+
+Using the full mechanism from 3.7 (refractory + dynamic threshold + mood-congruent γ + inhibitory edge + breakthrough), simulated over 400h:
+
+| Scenario | Trigger frequency | Actual resets | Result |
+|---|---|---|---|
+| Rumination | every 8h (50) | **14** | 0.9 → 0.71, not locked |
+| Habituation | every 2h (200) | **10** | sawtooth flattens |
+| Breakthrough | high-salience at 100h | — | 0.661 → 0.749, inhibition zeroed |
+
+**Conclusions**: all four protective mechanisms work—
+
+1. **Rumination is braked by the inhibitory edge**: only 14 of 50 triggers actually reset.
+2. **Habituation blunts over-triggering**: 10 of 200 triggers effective; sawtooth flattens.
+3. **Breakthrough releases inhibition**: high-salience stimulus zeroes the inhibitory edge and memory rebounds.
+4. **Inhibitory edge peaks at only 0.25** (dynamic equilibrium)—it never crushes memory completely. This is the safety ceiling.
+
+![Figure 8 Recall scenarios: rumination / habituation / breakthrough](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-recall-v2-en.png)
 
 ---
 
