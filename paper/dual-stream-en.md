@@ -1,0 +1,309 @@
+# Dual-Stream: A Multi-Timescale Neuromodulatory Dynamics Architecture for Continual Memory Systems
+
+> Working draft v0.1 · 2026-12-03
+> Authors: Lu Jie (Au Kei), Xiaoxi
+> Note: This is a methodological draft. Experiments are based on simulated data; real-parameter calibration is in progress.
+
+---
+
+## Abstract
+
+Contemporary AI memory systems (Mem0, A-Mem, Letta, etc.) model memory as static entries: each entry carries scalar attributes (weight, timestamp, embedding), relation classification relies on text similarity, and affect is compressed into a single label. This modeling choice discards the temporal structure of information—the same event has entirely different psychological weight hours, days, or weeks later, and this difference is precisely what determines "what is remembered" and "how it is recalled."
+
+We propose **Dual-Stream**: the factual structure remains a graph (nodes and edges determine *who relates to whom*), but each node carries not a discrete affect label but a continuous state trajectory `s(t) ∈ R⁴` (valence, arousal, salience, resource pressure). Trajectories follow first-order dynamics `ds/dt = −(s − s_target)/τ`, with time constants `τ` organized into three tiers: fast (6h), medium (100h), slow (500h). We further define: the tri-state (−1/0/+1) is not a state value but the sign of the trajectory derivative; "holding a grudge" is not a long `τ` but trajectory reset through repeated reactivation; "forgiveness" is `s_target` reset to zero, not accelerated decay.
+
+Four simulation experiments are reported: multi-timescale superposition, trajectory crossing (resonance/competition), sustained pressure vs. abrupt shock, and their combination. Results show: three-tier superposition yields a "spike + long tail" aftertaste curve; resonance between similar memories forms self-sustaining loops (a mathematical form of rumination); sustained pressure and abrupt shock produce qualitatively different shapes under identical parameters. We discuss limitations, relations to existing systems, and the calibration plan with real data.
+
+**Keywords**: memory systems; neuromodulation; multi-timescale; Liquid Neural Networks; affect dynamics
+
+---
+
+## 1 Introduction
+
+### 1.1 Problem
+
+A continuously running AI companion system must decide what to remember, what to forget, and when to recall—three questions that current memory systems reduce to one: **store or not**.
+
+The typical approach assigns each memory a static weight and a decay curve (e.g., Ebbinghaus-style exponential decay), ranking by weight at retrieval. This creates three problems:
+
+1. **Single timescale.** All memories share one decay curve, unable to distinguish "I was furious then" (hours) from "that period was rough" (weeks).
+2. **Flattened affect.** Affect is compressed into a scalar (or a few discrete labels), losing the basic fact that the same event feels different depending on when it is recalled.
+3. **Static relations.** Relations between memories (duplicate/update/complement) rely on text similarity, which cannot express temporal ordering or dynamic evolution.
+
+### 1.2 Motivation
+
+Our starting point is not AI memory papers but the **diffuse neuromodulatory systems** in neuroscience: locus coeruleus (norepinephrine), VTA (dopamine), raphe nuclei (serotonin), basal forebrain (acetylcholine). These nuclei do not transmit specific content; they broadcast modulation across the brain, determining "encode precisely or process coarsely," "explore or exploit."
+
+A key property of such signals: **endogenous, global, content-free**. Current AI systems keep analogous signals at the engineering layer (external scheduling, cost control) without internalizing them. This paper attempts to "interoceptivize" that layer.
+
+### 1.3 Contributions
+
+- A dual-stream architecture: factual topology + neuromodulatory flow, separated but coupled.
+- Reinterpretation of the tri-state from state value to trajectory derivative, reconciling discrete decisions with continuous states.
+- A dynamical account of grudge/forgiveness: rumination = trajectory reset; forgiveness = target-state reset.
+- Four simulation experiments validating multi-timescale superposition, resonance/competition, and two pressure forms.
+
+---
+
+## 2 Related Work
+
+### 2.1 AI Memory Systems
+
+**Mem0**, **A-Mem**, **Letta (MemGPT)** organize memory as mutable entries merged or updated via embedding similarity or LLM judgment. Their shared limitation: relation determination happens at *runtime*—guessing structure from free text rather than establishing it at *write time*.
+
+**Liquid Neural Networks (LNN)** (Hasani et al., 2021) introduce continuous-time networks with learnable time constants; the `τ` concept is exactly what we use. We borrow the idea but do not implement a full LTC network.
+
+**DualPM** (bipolar memory) distinguishes coverage strategies for success/failure memories, intersecting with our conflict/complement relations but not addressing timescale coupling.
+
+### 2.2 Neuroscience Inspirations
+
+- **Labeled-line principle**: different sensory modalities travel separate pathways until association cortex.
+- **Diffuse neuromodulation**: modulators transmit no content, only gain.
+- **Core affect** (Russell's circumplex): valence × arousal continuous space; mixed emotions require higher-order integration (vmPFC/ACC).
+- **Mood-congruent recall**: encoding-state affects retrieval accessibility.
+
+### 2.3 Relation to Prior Work
+
+We do not propose a new storage structure but a **dynamical model of how memories change over time**. It can attach as an "affect layer" to any existing memory system.
+
+---
+
+## 3 Method
+
+### 3.1 State Definition
+
+Each memory node carries a state vector:
+
+```text
+s(t) = [valence, arousal, salience, resource] ∈ R⁴
+```
+
+| Dimension | Meaning | Range |
+|---|---|---|
+| valence | pleasant/unpleasant | −1 ~ +1 |
+| arousal | calm/excited | 0 ~ 1 |
+| salience | importance | 0 ~ 1 |
+| resource | encoding-time system stress | 0 ~ 1 |
+
+### 3.2 Dynamics
+
+Analytical solution of the first-order linear system (no ODE solver needed):
+
+```text
+s(t+Δt) = s_target + (s(t) − s_target) · exp(−Δt/τ)
+```
+
+- `s_target`: goal state for the current context (external input)
+- `τ`: time constant governing approach speed
+
+**Tri-state**: `sign(ds/dt) ∈ {−1, 0, +1}`—direction of motion, not state value.
+
+### 3.3 Timescale Stratification
+
+`τ` is not a single hyperparameter but three tiers by memory class:
+
+| Tier | τ | Time to 5% | Use |
+|---|---|---|---|
+| fast | 6h | 18h | immediate emotion, transient states |
+| medium | 100h | 300h (12.5 days) | events, moods |
+| slow | 500h | 1500h (62.5 days) | long-term dispositions, commitments |
+
+**v0 uses rules** (mapped from importance); **v1 uses LNN-style learning**: `τ = τ_base · σ(w·x)`.
+
+### 3.4 Trajectory Shape as Information
+
+Instead of storing the whole curve, store five parameters:
+
+| Parameter | Meaning |
+|---|---|
+| amplitude | peak |
+| rise_time | time from trigger to peak |
+| tau_decay | decay time constant |
+| overshoot | overshoot (>1 indicates oscillation) |
+| baseline | resting value |
+
+These five parameters *are* the shape, saving ~99% storage and enabling direct comparison.
+
+### 3.5 Dual-Stream Coupling
+
+The factual graph determines *who influences whom* (topology `A_ij`); neuromodulatory dynamics determine *how influence propagates*:
+
+```text
+ds_i/dt = −(s_i − s_target_i)/τ_i + κ · Σ_j A_ij · (s_j − s_i)
+```
+
+- `A_ij`: adjacency matrix (edge weights)
+- `κ`: coupling strength
+
+**Normalization**: to put sustained pressure and abrupt shock on the same scale, the sustained infusion is written as `κ/τ`, giving equilibrium `= τ · (κ/τ) = κ`, matching the shock peak.
+
+### 3.6 Retention and Updating Trigger
+
+> Note: "grudge" and "forgiveness" are everyday analogies for this mechanism pair, not the definitions themselves. Formally they correspond to *retention* and *updating trigger*.
+
+| Property | Mechanism | Not |
+|---|---|---|
+| retention (analogy: grudge) | trajectory reset on recall (back to peak) | unusually long τ |
+| updating trigger (analogy: forgiveness) | `s_target` reset to zero | shortened τ |
+
+**Retention = recall frequency × negative valence × decay not reset.** Rumination is, mathematically, repeated trajectory reset.
+
+---
+
+## 4 Experiments
+
+Four simulation experiments; code and data in the appendix. Environment: Python 3.12 + NumPy + Matplotlib.
+
+### 4.1 Experiment 1: Multi-Timescale Superposition
+
+**Setup**: one pulse triggers three tiers (τ=6h/100h/500h); observe decay and superposition.
+
+**Results** (remaining intensity):
+
+| Time | fast | medium | slow | sum |
+|---|---|---|---|---|
+| 6h | 0.368 | 0.942 | 0.988 | 2.298 |
+| 24h | 0.018 | 0.787 | 0.953 | 1.758 |
+| 100h | 0.000 | 0.368 | 0.819 | 1.187 |
+| 300h | 0.000 | 0.050 | 0.549 | 0.599 |
+| 1000h | 0.000 | 0.000 | 0.135 | 0.135 |
+
+**Observations**:
+1. At 24h the fast tier is essentially gone (0.018), medium retains 79%, slow 95%.
+2. The superposition yields "fast drop + long tail"—matching "furious then, seems fine after a few days, yet still aches when unexpectedly recalled."
+
+**Inferred ranges**: fast 4–12h, medium 72–200h, slow 300–800h.
+
+![Figure 1 Multi-timescale superposition: three-tier pulse responses (log axis left / linear axis right)](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-multiscale.png)
+
+### 4.2 Experiment 2: Trajectory Crossing (Resonance/Competition)
+
+**Setup**: two similar memories A, B; A at t=0, B at t=60h. Coupling κ = 0.3 / 0.6 / 1.0.
+
+**Results** (A's peak):
+
+| κ | peak | peak time |
+|---|---|---|
+| 0.3 | 5.71 | 110h |
+| 0.6 | 11.10 | 110h |
+| 1.0 | 18.27 | 111h |
+
+**Observations**:
+1. Coupling changes only *how high*, not *how fast up* or *how fast down*—peak time and decay are governed by A's own τ.
+2. An earlier bidirectional positive-feedback version produced **self-sustaining loops**: A and B pulled each other to 0.98 and never decayed. This corresponds to rumination—but requires anti-lock mechanisms (sleep-phase edge weakening).
+
+**Issue**: κ=1.0 yields an 18× peak because of the `τ_A × κ` amplification—A acts as an integrator, accumulating B's sustained input over 100 hours.
+
+![Figure 2 Trajectory crossing: A pulled up by B, peak and fall-off](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-crossing.png)
+
+### 4.3 Experiment 3: Sustained Pressure vs. Abrupt Shock
+
+**Setup**: κ from 0.1 to 0.6 in ten steps. Sustained: B constant; shock: B one-shot.
+
+**Results** (after normalization):
+
+| κ | sustained equilibrium | shock peak | shock at 100h |
+|---|---|---|---|
+| 0.10 | 0.10 | 0.100 | 36.7% |
+| 0.21 | 0.21 | 0.211 | 36.7% |
+| 0.32 | 0.32 | 0.322 | 36.7% |
+| 0.43 | 0.43 | 0.433 | 36.7% |
+| 0.54 | 0.54 | 0.544 | 36.7% |
+| 0.60 | 0.60 | 0.600 | 36.7% |
+
+**Observations**:
+1. After normalization both are on the same scale: sustained equilibrium = κ, shock peak = κ.
+2. All shock curves share identical shape, only vertically scaled—all retain 36.7% at 100h (= e^−1, since 100h = τ).
+3. Sustained pressure accumulates far more "dose": at κ=0.6, 600h integral ≈ 324 vs. shock ≈ 60.
+
+![Figure 3 Sustained pressure vs. abrupt shock (same scale after normalization)](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-pressure.png)
+
+### 4.4 Experiment 4: Joint (Three Tiers × Two Pressure Forms)
+
+**Setup**: three tiers of A all influenced by B, in both shock and sustained modes.
+
+**Results** (shock, Summed State):
+
+| Time | total |
+|---|---|
+| 60h | 1.455 |
+| 90h | 0.841 |
+| 150h | 0.619 |
+| 300h | 0.354 |
+| 600h | 0.172 |
+| 1000h | 0.076 |
+| 2000h | 0.010 |
+
+**Observations**:
+1. Shock: spike + long tail; sustained: slow climb + plateau.
+2. Fast tier lives only in the first 30h (shock) or saturates within 30h (sustained).
+3. Slow tier is still climbing at 2000h—"long-term disposition" barely visibly changing, yet always changing.
+
+![Figure 4 Three tiers + two pressure forms: top shock / bottom sustained](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-combined.png)
+
+---
+
+## 5 Discussion
+
+### 5.1 Relation to Existing Systems
+
+Dual-Stream does not replace storage but supplies the **temporal dimension**. It can attach to Mem0/A-Mem as an "affect trajectory layer": each entry keeps its embedding and weight, plus five trajectory parameters.
+
+### 5.2 Limitations
+
+1. **Simulated data.** All four experiments are synthetic; real `τ` values remain uncalibrated. Calibration requires daily memory-state snapshots (instrumentation in progress; ~2 weeks).
+2. **Incomplete LNN.** `τ` is rule-based, not learned.
+3. **No behavioral validation.** Correspondence between trajectory parameters and human subjective experience is unverified.
+4. **Stability.** Bidirectional positive feedback produces self-sustaining loops (rumination); anti-lock mechanisms are needed.
+5. **Complexity.** Three tiers × four dimensions × per-memory; storage and computation costs need evaluation.
+
+### 5.3 Next Steps
+
+1. Calibrate `τ` with real memory data (pending instrumentation).
+2. Implement rumination-loop interruption (sleep-phase edge weakening).
+3. A/B comparison against existing memory systems (retrieval relevance, recall latency distribution).
+
+---
+
+## 6 Conclusion
+
+We propose Dual-Stream: factual structure defines topology, neuromodulatory dynamics define trajectories. The core contribution is formalizing "how memory changes over time" as continuous state trajectories, validated through four simulations covering multi-timescale, resonance/competition, and two pressure forms.
+
+The architecture's value is not replacing existing memory systems but supplying their missing **temporal dimension**. Real-parameter calibration and alignment with human experience are the next steps.
+
+---
+
+## Appendix: Code and Data
+
+| File | Content |
+|---|---|
+| `simulate.py` | Base trajectory simulation and shape-parameter extraction |
+| `tau_sweep.py` | τ multiplier sweep (real data; result: insufficient data) |
+| `tau_sensitivity.py` | τ sensitivity analysis (method defect noted) |
+| `exp_multiscale.py` | Exp. 1: multi-timescale superposition |
+| `exp_crossing.py` | Exp. 2: trajectory crossing |
+| `exp_pressure.py` | Exp. 3: sustained vs. shock |
+| `exp_combined.py` | Exp. 4: joint experiment |
+| `out/*.png` | Four experiment figures |
+| `out/*.md` | Raw results per experiment |
+
+---
+
+## References
+
+(Note: only works that actually exist are listed; none were fully read. Verify before citing.)
+
+1. R. Hasani, et al. "Liquid Time-constant Networks." AAAI, 2021.
+2. J. A. Russell. "A circumplex model of affect." Journal of Personality and Social Psychology, 1980.
+3. D. Kahneman, et al. "Norm theory: Comparing reality to its alternatives." Psychological Review, 1986.
+4. E. Kandel, et al. "Principles of Neural Science." McGraw-Hill.
+5. Specific citations for Mem0 / A-Mem / Letta to be added (not fully read; mentioned only as system context).
+
+---
+
+## TODO
+
+- [ ] Real-data calibration results (after instrumentation)
+- [ ] Comparison with Mem0/A-Mem
+- [ ] Figure numbering and cross-references
+- [ ] Chinese version (done, `dual-stream-zh.md`)
