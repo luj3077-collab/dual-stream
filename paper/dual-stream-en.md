@@ -241,6 +241,62 @@ Four simulation experiments; code and data in the appendix. Environment: Python 
 
 ![Figure 4 Three tiers + two pressure forms: top shock / bottom sustained](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-combined.png)
 
+### 4.5 Controlled Comparison: Does Three-Tier Help?
+
+**Question**: is the three-tier design a real gain over "static weight + single exponential decay", or just prettier curves?
+
+Three comparisons, with 100 events randomly triggered (0–1800h), importance imp ∈ [0.05, 1.0], evaluated at 2000h.
+
+#### 4.5.1 Baseline (same parameters)
+
+Baseline: single τ=100h; three-tier: 6h / 100h / 500h (important events weighted toward slow tier).
+
+| Time | Baseline AUC | Three-tier AUC | Baseline Spearman | Three-tier Spearman |
+|---|---|---|---|---|
+| 600h | 0.570 | 0.596 | 0.103 | 0.152 |
+| 1000h | 0.570 | 0.647 | 0.160 | 0.300 |
+| 1500h | 0.509 | 0.694 | 0.091 | 0.463 |
+| 2000h | **0.454** | **0.701** | **−0.006** | **0.493** |
+
+**Observation**: the baseline loses discriminability after 1500h (AUC < 0.5, Spearman near zero), while three-tier holds 0.70 / 0.49.
+
+#### 4.5.2 Fair Comparison (same total retention)
+
+**Problem**: three-tier "remembers longer", which creates a fake advantage. Tune both models to **total retention = 50%**, then compare **selectivity** (important retention / ordinary retention).
+
+| Model | Parameter | Important | Ordinary | Selectivity |
+|---|---|---|---|---|
+| Single layer | τ=1564h | 0.478 | 0.542 | 0.88× |
+| Three-tier | τ scale=5.59× | 0.509 | 0.483 | 1.05× |
+
+**Observation**: under fair comparison, the three-tier advantage is only **1.20×** — far smaller than the surface gap in 4.5.1. The earlier advantage came from "remembering longer", not "being smarter".
+
+#### 4.5.3 Full Form: Three-Tier + Recall Reset
+
+Add recall reset (trajectory returns to peak when recalled). Simulation: recall every 50h, sample 5 events weighted by current strength.
+
+| Model | Parameter | Important | Ordinary | Selectivity |
+|---|---|---|---|---|
+| Single (no recall) | τ=1564h | 0.478 | 0.542 | 0.88× |
+| Three-tier (no recall) | τ scale=5.59× | 0.509 | 0.483 | 1.05× |
+| **Three-tier + recall** | τ scale=2.51× | **0.549** | **0.398** | **1.38×** |
+
+**Observation**: recall reset raises selectivity from 0.88× to 1.38× (1.57× over baseline). Ordinary retention is actively sacrificed (0.542→0.398) while important retention rises (0.478→0.549).
+
+#### 4.5.4 Conclusion
+
+**Three tiers provide only "temporal texture" (fast/medium/slow response speeds), not selectivity.**
+
+The real selectivity comes from **recall reset** — memories that are frequently recalled do not decay. This is consistent with the retention mechanism in 3.6.
+
+**Limitation**: recall reset strength depends on how "recall frequency" is driven, which in this experiment is artificial (5 events every 50h). In real scenarios recall is driven by salience, which may be stronger or weaker — unverified.
+
+![Figure 5 Baseline vs Three-tier: total recall and discriminability](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-baseline-en.png)
+
+![Figure 6 Fair comparison: selectivity at equal total retention](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-fair-en.png)
+
+![Figure 7 Recall reset keeps important memories alive](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-recall-en.png)
+
 ---
 
 ## 5 Discussion
