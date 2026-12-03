@@ -297,6 +297,25 @@ The real selectivity comes from **recall reset** — memories that are frequentl
 
 ![Figure 7 Recall reset keeps important memories alive](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-recall-en.png)
 
+### 4.6 Ablation Study
+
+Starting from the full model (three-tier + recall reset + four-dimensional affect), remove components one at a time, keeping total retention at 50%:
+
+| Variant | Important | Ordinary | Selectivity | vs Full |
+|---|---|---|---|---|
+| **Full** (tiers + recall + affect) | 0.547 | 0.396 | **1.38×** | — |
+| w/o tiers (single layer) | 0.555 | 0.428 | 1.29× | −6% |
+| w/o recall | 0.509 | 0.483 | 1.06× | **−24%** |
+| w/o affect (salience only) | 0.506 | 0.408 | 1.24× | −10% |
+| w/o tiers and recall | 0.478 | 0.542 | 0.88× | −36% |
+
+**Conclusions**:
+
+1. **Recall reset is the main source of selectivity** (−24% when removed).
+2. **The three-tier structure contributes little** (−6%) — it provides temporal texture, not selectivity.
+3. **Four-dimensional affect matters more than tiers** (−10% vs −6%) — state dimensions beat layer count.
+4. Removing everything (pure single-layer decay) gives 0.88× — below 1, meaning important events are recalled *less* (because they may occur earlier).
+
 ---
 
 ## 5 Discussion
