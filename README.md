@@ -1,7 +1,7 @@
-# Dual-Stream · 双流型
+# Dual-Stream Recall Architecture · 双流型回忆架构（DSRA）
 
-面向持续记忆系统的多时间尺度调质动力学架构。
-*A multi-timescale neuromodulatory dynamics architecture for continual memory systems.*
+基于再巩固的持续记忆架构：多时间尺度状态轨迹 + 提取即编码的 recall。
+*A multi-timescale neuromodulatory memory architecture with reconsolidation-based recall.*
 
 ---
 

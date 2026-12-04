@@ -1,6 +1,8 @@
-# Dual-Stream: A Multi-Timescale Neuromodulatory Dynamics Architecture for Continual Memory Systems
+# Dual-Stream Recall Architecture (DSRA)
 
-> Working draft v0.1 · 2026-12-03
+**Dual-Stream Recall Architecture: Reconsolidation-Based Retrieval, Decision, and Homeostatic Control for Continual Memory**
+
+> Working draft v0.2 · 2026-12-04
 > Authors: Lu Jie (Au Kei), Xiaoxi
 > Note: This is a methodological draft. Experiments are based on simulated data; real-parameter calibration is in progress.
 
@@ -8,13 +10,18 @@
 
 ## Abstract
 
-Contemporary AI memory systems (Mem0, A-Mem, Letta, etc.) model memory as static entries: each entry carries scalar attributes (weight, timestamp, embedding), relation classification relies on text similarity, and affect is compressed into a single label. This modeling choice discards the temporal structure of information—the same event has entirely different psychological weight hours, days, or weeks later, and this difference is precisely what determines "what is remembered" and "how it is recalled."
+Contemporary AI memory systems (Mem0, A-Mem, Letta, etc.) treat recall as a **read-only query**: the memory store is unchanged after retrieval. But in biological brains, **retrieval is encoding**—a recalled memory enters a labile state and is rewritten according to the current context and emotional state. This is memory reconsolidation.
 
-We propose **Dual-Stream**: the factual structure remains a graph (nodes and edges determine *who relates to whom*), but each node carries not a discrete affect label but a continuous state trajectory `s(t) ∈ R⁴` (valence, arousal, salience, resource pressure). Trajectories follow first-order dynamics `ds/dt = −(s − s_target)/τ`, with time constants `τ` organized into three tiers: fast (6h), medium (100h), slow (500h). We further define: the tri-state (−1/0/+1) is not a state value but the sign of the trajectory derivative; "holding a grudge" is not a long `τ` but trajectory reset through repeated reactivation; "forgiveness" is `s_target` reset to zero, not accelerated decay.
+We propose the **Dual-Stream Recall Architecture (DSRA)**: the factual structure is a graph (nodes and edges determine *who relates to whom*), and each node carries a continuous state trajectory `s(t) ∈ R⁴` (valence, arousal, salience, resource pressure). Core designs:
 
-Four simulation experiments are reported: multi-timescale superposition, trajectory crossing (resonance/competition), sustained pressure vs. abrupt shock, and their combination. Results show: three-tier superposition yields a "spike + long tail" aftertaste curve; resonance between similar memories forms self-sustaining loops (a mathematical form of rumination); sustained pressure and abrupt shock produce qualitatively different shapes under identical parameters. We discuss limitations, relations to existing systems, and the calibration plan with real data.
+1. **State trajectories**: first-order dynamics `ds/dt = −(s − s_target)/τ`, with time constants in three tiers (fast 6h / medium 100h / slow 500h). The tri-state (−1/0/+1) is not a state value but the sign of the trajectory derivative.
+2. **Recall as encoding**: three mechanisms (trigger conditions, mood-congruent γ, inhibitory edges) and three boundaries (reconsolidation refractory period, anti-depression lock, dishabituation) make recall a conditional rewrite.
+3. **Write privilege W_p**: dimension-specific decay rates (salience fast, valence slow), enabling "old memories resist rewriting, but evaluations can change over time."
+4. **Decision layer**: DMN is triggered by a drop in the resource vector R; mention decisions use an expression reservoir (LIF-style energy accumulation + leak + dynamic threshold) instead of random sampling; social tension is detected with hard features + Bayesian evidence accumulation, with a "social default baseline" to prevent cold-start false alarms.
 
-**Keywords**: memory systems; neuromodulation; multi-timescale; Liquid Neural Networks; affect dynamics
+Four foundational experiments and three recall experiments: multi-timescale superposition, trajectory crossing, sustained pressure vs abrupt shock, joint simulation; rumination/habituation/breakthrough scenarios, reservoir vs random sampling, geometric-mean vs evidence-accumulation SSI. Results: the three-tier structure provides temporal texture, while true selectivity comes from recall reset; the reservoir decision is more accurate than random sampling (peak capture 92.3% vs 84.6%).
+
+**Keywords**: memory systems; reconsolidation; neuromodulation; multi-timescale; Liquid Neural Networks; affect dynamics
 
 ---
 
@@ -199,6 +206,55 @@ No matter how strong the stimulus, Mood eventually drifts back to baseline. When
 
 - **Inhibitory edge half-life decay**: `w_inh(t) = w_inh(t0) · exp(−(t−t0)/τ_inh)`—stop recalling and the inhibition loosens. Time is the best medicine.
 - **High-salience breakthrough**: when `arousal > BREAKTHROUGH`, the inhibitory edge is zeroed—forced dishabituation.
+
+### 3.8 Recall Decision: From Random Sampling to Expression Reservoir
+
+Whether a background memory gets mentioned cannot be decided by an independent coin flip each turn—that is mechanical and loses the experience of "holding it in until it bursts out."
+
+**Neural basis: Leaky Integrate-and-Fire (LIF).** A neuron does not flip coins: stimulation accumulates membrane potential, leakage drains it, and only when the accumulation crosses threshold does an action potential fire.
+
+```text
+E(t+1) = E(t)·(1 − leakage) + Urge(t)
+threshold = θ + noise        # dynamic threshold (±0.05)
+if E > threshold:
+    speak
+    E = 0                    # reset (refractory)
+```
+
+**Three by-products**:
+
+1. **A "holding it in" intermediate state**: E rises but has not reached threshold—random numbers cannot express this tension.
+2. **Post-speech refractory**: after speaking, E resets to zero and the same point is not repeated shortly.
+3. **Clustered expression**: speaks continuously during high-stimulation periods, silent during lows—matching natural human rhythm.
+
+**Urge composition**: `Urge = w1·activation + w2·salience + w3·mood_congruence`.
+
+**Inhibition composition** (converted to leak rate): recent mentions (exponential up), high information density, low R value.
+
+### 3.9 Social Tension Detection: Hard Features + Evidence Accumulation
+
+Whether a background memory is appropriate depends on the "relationship safety signal"—is the current conversation tense? Instead of a tone proxy, we use computable hard features:
+
+| Feature | Computation | Anomaly signal |
+|---|---|---|
+| Length change | current length / recent baseline | sharp drop (perfunctory) |
+| Response gap | current gap / baseline | sharp increase (disengage) |
+| Pronoun shift | I/you → formal forms | sudden politeness |
+| Turn-taking | semantic similarity to previous topic | low |
+| Filler words | frequency of ha/umm/ah | sharp drop |
+| Question ratio | questions per turn | sharp drop |
+
+**Bayesian evidence accumulation** (an engineering version of the drift-diffusion model):
+
+```text
+evidence = Σ (per-feature scores: −w / 0 / +w)
+if evidence < −2.5:
+    tense atmosphere → inhibitory force maxed
+```
+
+A single feature anomaly deducts only a small score (no alarm); multiple simultaneous anomalies break the threshold—consistent with multimodal evidence integration: linear accumulation, threshold cliff.
+
+**Cold-start protection: social default baseline.** Meeting a stranger, the brain does not apply the highest standard but assumes "normal and friendly." Similarly, the first few turns have insufficient data and should not raise alarms—use prior baselines (e.g., 20 chars/turn, 60-second gaps).
 
 ---
 
@@ -387,6 +443,37 @@ Using the full mechanism from 3.7 (refractory + dynamic threshold + mood-congrue
 
 ![Figure 8 Recall scenarios: rumination / habituation / breakthrough](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-recall-v2-en.png)
 
+#### 4.7.1 Decision Comparison: Reservoir vs Random Sampling
+
+Same Urge stimulus sequence (120 turns), two mention decision methods:
+
+| Metric | Random sampling | Reservoir | Winner |
+|---|---|---|---|
+| Output count | 43 | **36** | Reservoir (less chatty) |
+| Mean Urge at output | 0.576 | **0.609** | Reservoir (speaks only on strong stimuli) |
+| Peak capture (Urge>0.7) | 84.6% | **92.3%** | Reservoir |
+| Mean interval | 2.7 turns | 3.3 turns | Reservoir (sparser) |
+
+**Conclusion**: the reservoir stays silent in troughs (energy leaking) and speaks precisely at peaks; outputs are clustered rather than uniformly distributed, closer to natural human rhythm.
+
+![Figure 9 Reservoir vs random sampling: output timing](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-mention-en.png)
+
+#### 4.7.2 Social Tension Detection: Geometric Mean vs Evidence Accumulation
+
+Five scenarios (normal/single/double/triple/fragile baseline), two methods:
+
+| Scenario | Geometric mean | Bayesian evidence |
+|---|---|---|
+| Normal | 0.99 | 0.0 |
+| Single (topic shift) | 0.93 | −0.5 |
+| Double (+ short reply) | 0.76 | −0.5 |
+| Triple (+ long gap) | 0.66 | **−1.5** (resonance amplified) |
+| Fragile baseline (early "mm/oh") | **false alarm** | **false alarm (worse)** |
+
+**Conclusion**: Bayesian evidence accumulation amplifies multi-feature resonance better (−0.5 → −1.5), but its cold-start false alarm is more severe—both need the "social default baseline" protection.
+
+![Figure 10 SSI comparison: geometric mean vs evidence accumulation](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-ssi-en.png)
+
 ---
 
 ## 5 Discussion
@@ -397,11 +484,15 @@ Dual-Stream does not replace storage but supplies the **temporal dimension**. It
 
 ### 5.2 Limitations
 
-1. **Simulated data.** All four experiments are synthetic; real `τ` values remain uncalibrated. Calibration requires daily memory-state snapshots (instrumentation in progress; ~2 weeks).
+1. **Simulated data.** The four foundational experiments are synthetic; real `τ` values remain uncalibrated. Calibration requires daily memory-state snapshots (instrumentation in progress; ~2 weeks).
 2. **Incomplete LNN.** `τ` is rule-based, not learned.
 3. **No behavioral validation.** Correspondence between trajectory parameters and human subjective experience is unverified.
 4. **Stability.** Bidirectional positive feedback produces self-sustaining loops (rumination); anti-lock mechanisms are needed.
 5. **Complexity.** Three tiers × four dimensions × per-memory; storage and computation costs need evaluation.
+6. **Recall social signals unvalidated on real dialogue.** Hard-feature thresholds (length/gap/filler) come from simulated data; real paralinguistic cues (voice, pauses) are not captured.
+7. **Evidence weights hand-set.** The Bayesian evidence weights (−1.5/−1.0/−0.5) are arbitrary and need calibration with real conversations.
+8. **Cold-start baseline untuned.** Prior values (20 chars/turn, 60-second gap) have not been tested in real dialogue.
+9. **Reservoir leak rate and threshold.** leakage=0.25 and threshold 0.8 have only seen one simulation round; longer sequences are needed.
 
 ### 5.3 Next Steps
 
