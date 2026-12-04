@@ -254,7 +254,55 @@ if evidence < −2.5:
 
 A single feature anomaly deducts only a small score (no alarm); multiple simultaneous anomalies break the threshold—consistent with multimodal evidence integration: linear accumulation, threshold cliff.
 
-**Cold-start protection: social default baseline.** Meeting a stranger, the brain does not apply the highest standard but assumes "normal and friendly." Similarly, the first few turns have insufficient data and should not raise alarms—use prior baselines (e.g., 20 chars/turn, 60-second gaps).
+**Cold-start protection: social default baseline.** Meeting a stranger, the brain does not apply the highest standard but assumes "normal and friendly." Similarly, the first few turns have insufficient data and should not raise alarms—use prior baselines.
+
+### 3.10 Predictive Coding Engine: From Kalman to HGF
+
+The six global variables (R, mood, s(t), W_p, pre_activation, evidence) unify under **hierarchical predictive processing**:
+
+```text
+SSI = Σ π_i · ε_i    # precision × prediction error
+```
+
+**W_p is the Kalman gain**:
+
+```text
+W_p ≡ K = σ²_trait / (σ²_trait + σ²_obs)
+```
+
+- `σ²_trait`: uncertainty about "who this person is"
+- `σ²_obs`: noise of this observation
+
+Four limits:
+
+| Case | σ²_trait | σ²_obs | W_p | Meaning |
+|---|---|---|---|---|
+| No experience | huge | — | ≈1 | one observation sets the tone |
+| Highly certain | →0 | — | ≈0 | locked, cannot change |
+| Noisy observation | — | huge | ≈0 | ignore this observation |
+| Precise observation | — | →0 | ≈1 | fully trust it |
+
+**ε must be standardized** (otherwise the dimension is wrong and the threshold meaningless):
+
+```text
+Z = |x_obs − μ| / sqrt(σ²_trait + σ²_obs)
+```
+
+Threshold 2 means "2 standard deviations away"—about 5% probability under a normal distribution.
+
+**Dynamic process noise (HGF, Mathys et al. 2011)**:
+
+Q cannot be constant—people do not change at a uniform rate. The core of HGF: **volatility itself is learnable**.
+
+```text
+volatility ← (1−α)·volatility + α·Z²
+Q_current = min(Q_base + 2·volatility, 20)
+```
+
+- Consecutive large Z → volatility rises → Q grows → fast learning
+- Consecutive small Z → volatility decays → Q shrinks → stable
+
+**Dual cold-start protection**: ① initial σ²_trait large → π low → Z diluted; ② even if Z is large, the warm-up penalty (×0.1) suppresses rewriting.
 
 ---
 
@@ -473,6 +521,33 @@ Five scenarios (normal/single/double/triple/fragile baseline), two methods:
 **Conclusion**: Bayesian evidence accumulation amplifies multi-feature resonance better (−0.5 → −1.5), but its cold-start false alarm is more severe—both need the "social default baseline" protection.
 
 ![Figure 10 SSI comparison: geometric mean vs evidence accumulation](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-ssi-en.png)
+
+#### 4.7.3 Predictive Coding Engine: HGF Dynamic Q
+
+Three Q strategies: no Q (rigid), fixed Q=5, HGF dynamic Q.
+
+| Scenario | No Q | Fixed Q=5 | HGF dynamic Q |
+|---|---|---|---|
+| Stable (final μ) | 24.9 | 25.0 | 25.0 |
+| Stable (Q) | 0 | 5 (always high) | **1.0 (low)** |
+| Change (final μ) | 29.7 (cannot catch up) | 40.0 | **40.0** |
+| Change (Q peak) | 0 | 5 | **12.0 (spike)** |
+| After adaptation (Q) | 0 | 5 | **2.8 (falls back)** |
+
+**Conclusion**: HGF dynamic Q achieves three things simultaneously—low Q when stable (no suspicion), high Q on change (fast learning), Q falls back after adaptation (re-stabilize). Fixed Q cannot distinguish "normal fluctuation" from "really changed."
+
+![Figure 11 HGF dynamic Q: tracking / spike / fall-back](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-hgf-en.png)
+
+#### 4.7.4 Sensitivity Analysis
+
+σ²_trait ∈ {50, 100, 200} × σ²_obs ∈ {5, 10, 20} (9 combinations):
+
+| Scenario | Z range | Conclusion |
+|---|---|---|
+| Cold start | 0.22 ~ 0.38 | all < 2, **no false alarm** |
+| User change | 4.18 ~ 6.45 | all > 2, **detected** |
+
+**Conclusions are stable and do not flip with parameters**—this is a structural result, not tuned to specific values.
 
 ---
 
