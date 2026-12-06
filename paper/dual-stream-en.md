@@ -1,8 +1,8 @@
-# Dual-Stream Recall Architecture (DSRA)
+# A Neuroscience-Grounded Memory System for AI Models
 
-**Dual-Stream Recall Architecture: Reconsolidation-Based Retrieval, Decision, and Homeostatic Control for Continual Memory**
+**A Six-Layer Predictive-Coding Architecture: From Sensory Gating to Memory Reconsolidation**
 
-> Working draft v0.2 · 2026-12-04
+> Working draft v0.4 · 2026-12-06
 > Authors: Lu Jie (Au Kei), Xiaoxi
 > Note: This is a methodological draft. Experiments are based on simulated data; real-parameter calibration is in progress.
 
@@ -10,18 +10,22 @@
 
 ## Abstract
 
-Contemporary AI memory systems (Mem0, A-Mem, Letta, etc.) treat recall as a **read-only query**: the memory store is unchanged after retrieval. But in biological brains, **retrieval is encoding**—a recalled memory enters a labile state and is rewritten according to the current context and emotional state. This is memory reconsolidation.
+Contemporary AI memory systems (Mem0, A-Mem, Letta, etc.) model memory as static entries with scalar attributes (weight, timestamp, embedding), relational judgment via text similarity, and affect compressed into a single label. This modeling discards the temporal structure of information—the same event has entirely different psychological weight hours, days, or weeks later.
 
-We propose the **Dual-Stream Recall Architecture (DSRA)**: the factual structure is a graph (nodes and edges determine *who relates to whom*), and each node carries a continuous state trajectory `s(t) ∈ R⁴` (valence, arousal, salience, resource pressure). Core designs:
+We propose a **Neuroscience-Grounded Memory System (NGMS)** with six layers:
 
-1. **State trajectories**: first-order dynamics `ds/dt = −(s − s_target)/τ`, with time constants in three tiers (fast 6h / medium 100h / slow 500h). The tri-state (−1/0/+1) is not a state value but the sign of the trajectory derivative.
-2. **Recall as encoding**: three mechanisms (trigger conditions, mood-congruent γ, inhibitory edges) and three boundaries (reconsolidation refractory period, anti-depression lock, dishabituation) make recall a conditional rewrite.
-3. **Write privilege W_p**: dimension-specific decay rates (salience fast, valence slow), enabling "old memories resist rewriting, but evaluations can change over time."
-4. **Decision layer**: DMN is triggered by a drop in the resource vector R; mention decisions use an expression reservoir (LIF-style energy accumulation + leak + dynamic threshold) instead of random sampling; social tension is detected with hard features + Bayesian evidence accumulation, with a "social default baseline" to prevent cold-start false alarms.
+1. **L0 Source & Environment**: resource R, external input stream, timestamps—slow variables providing boundary conditions only.
+2. **L1.5 Gating Layer** (thalamus + insula): dual-channel gating—exteroceptive (semantic) through thalamic TRN, interoceptive (logs/sensors) through insula-style anomaly detection. **Interoception does not participate in semantic matching; it only compares deviation from baseline.**
+3. **L1 Transient Microcircuits**: leak + summation + threshold + spike + reset + refractory—the electrical signal home of event decision.
+4. **L2 Spatial Neuromodulatory Field**: 4-compartment × 4-neurotransmitter (DA/NE/5-HT/ACh) PDE reaction-diffusion field. **Spatial concentration gradients are computational variables, not attributes.**
+5. **L3 Long-term Structural Plasticity**: memory trajectory s(t) + write privilege W_p + Mood baseline—reads only L2's concentration gradients.
+6. **L4 Effector**: biased competition output (speak/silence/intensity).
 
-Four foundational experiments and three recall experiments: multi-timescale superposition, trajectory crossing, sustained pressure vs abrupt shock, joint simulation; rumination/habituation/breakthrough scenarios, reservoir vs random sampling, geometric-mean vs evidence-accumulation SSI. Results: the three-tier structure provides temporal texture, while true selectivity comes from recall reset; the reservoir decision is more accurate than random sampling (peak capture 92.3% vs 84.6%).
+**Core contribution**: the entrance (L1.5) and exit (Recall axis) share one **predictive coding axis**—the same `System_Volatility` (EMA of prediction error) simultaneously drives the input dynamic threshold and the output learning rate. The boundary between "goldfish memory" and "stubbornness" is no longer a fixed constant, but flows with environmental volatility.
 
-**Keywords**: memory systems; reconsolidation; neuromodulation; multi-timescale; Liquid Neural Networks; affect dynamics
+Four foundational experiments + six recall/gating experiments: multi-timescale superposition, trajectory crossing, sustained pressure vs abrupt shock, joint simulation; rumination/habituation/breakthrough, reservoir vs random, SSI comparison, HGF dynamic Q, predictive coding gating four scenarios (habituation/dishabituation/affective bias/reality check), Oddball three deviation types, ambiguity over-interpretation, dynamic threshold and spring-like reality check. Conclusion: **multi-timescale provides temporal texture; selectivity mainly comes from recall reset; the predictive coding axis gives the system the ability to "see the world with expectations."**
+
+**Keywords**: memory systems; neuroscience; predictive coding; neuromodulation; multi-timescale; Liquid Neural Networks
 
 ---
 
@@ -75,9 +79,20 @@ We do not propose a new storage structure but a **dynamical model of how memorie
 
 ---
 
-## 3 Method
+## 3 Six-Layer Architecture (by Signal Lifecycle)
 
-### 3.1 State Definition
+| Layer | Name | Timescale | Responsibility | Main Variables |
+|---|---|---|---|---|
+| L0 | Source & Environment | hours~days | Boundary conditions | R, input stream, timestamp |
+| L1.5 | Gating | per input | Dual-channel filtering | gated signal, prediction error |
+| L1 | Transient Microcircuits | tick | Event decision | salience, evidence, spike |
+| L2 | Spatial Neuromodulatory Field | seconds~minutes | Concentration transport | DA/NE/5-HT/ACh 4-compartment |
+| L3 | Long-term Structural | minutes~permanent | Memory consolidation | s(t), W_p, Mood |
+| L4 | Effector | per output | Action selection | speak/silence/intensity |
+
+**Design principle: each layer speaks only to adjacent layers, never skips.** The mathematical forms follow (original numbering kept, layer tags in brackets).
+
+### 3.1 [L3] State Trajectory: Four-Dimensional Continuous State
 
 Each memory node carries a state vector:
 
@@ -92,7 +107,7 @@ s(t) = [valence, arousal, salience, resource] ∈ R⁴
 | salience | importance | 0 ~ 1 |
 | resource | encoding-time system stress | 0 ~ 1 |
 
-### 3.2 Dynamics
+### 3.2 [L3] Dynamics: First-Order Decay
 
 Analytical solution of the first-order linear system (no ODE solver needed):
 
@@ -105,7 +120,7 @@ s(t+Δt) = s_target + (s(t) − s_target) · exp(−Δt/τ)
 
 **Tri-state**: `sign(ds/dt) ∈ {−1, 0, +1}`—direction of motion, not state value.
 
-### 3.3 Timescale Stratification
+### 3.3 [L3] Time-Constant Tiers
 
 `τ` is not a single hyperparameter but three tiers by memory class:
 
@@ -117,7 +132,7 @@ s(t+Δt) = s_target + (s(t) − s_target) · exp(−Δt/τ)
 
 **v0 uses rules** (mapped from importance); **v1 uses LNN-style learning**: `τ = τ_base · σ(w·x)`.
 
-### 3.4 Trajectory Shape as Information
+### 3.4 [L3] Trajectory Shape as Information
 
 Instead of storing the whole curve, store five parameters:
 
@@ -131,7 +146,7 @@ Instead of storing the whole curve, store five parameters:
 
 These five parameters *are* the shape, saving ~99% storage and enabling direct comparison.
 
-### 3.5 Dual-Stream Coupling
+### 3.5 [L3] Dual-Stream Coupling
 
 The factual graph determines *who influences whom* (topology `A_ij`); neuromodulatory dynamics determine *how influence propagates*:
 
@@ -144,7 +159,7 @@ ds_i/dt = −(s_i − s_target_i)/τ_i + κ · Σ_j A_ij · (s_j − s_i)
 
 **Normalization**: to put sustained pressure and abrupt shock on the same scale, the sustained infusion is written as `κ/τ`, giving equilibrium `= τ · (κ/τ) = κ`, matching the shock peak.
 
-### 3.6 Retention and Updating Trigger
+### 3.6 [L3] Retentive Storage and Change Triggering
 
 > Note: "grudge" and "forgiveness" are everyday analogies for this mechanism pair, not the definitions themselves. Formally they correspond to *retention* and *updating trigger*.
 
@@ -155,7 +170,7 @@ ds_i/dt = −(s_i − s_target_i)/τ_i + κ · Σ_j A_ij · (s_j − s_i)
 
 **Retention = recall frequency × negative valence × decay not reset.** Rumination is, mathematically, repeated trajectory reset.
 
-### 3.7 Recall as Encoding
+### 3.7 [L3] Recall as Encoding
 
 **Key difference from existing systems:** Mem0, A-Mem, etc. treat recall as a **read-only query**—the memory store is unchanged after retrieval. But in biological brains, **retrieval is encoding**: a recalled memory enters a labile state and is rewritten according to the current context and emotional state. This is memory reconsolidation.
 
@@ -207,7 +222,7 @@ No matter how strong the stimulus, Mood eventually drifts back to baseline. When
 - **Inhibitory edge half-life decay**: `w_inh(t) = w_inh(t0) · exp(−(t−t0)/τ_inh)`—stop recalling and the inhibition loosens. Time is the best medicine.
 - **High-salience breakthrough**: when `arousal > BREAKTHROUGH`, the inhibitory edge is zeroed—forced dishabituation.
 
-### 3.8 Recall Decision: From Random Sampling to Expression Reservoir
+### 3.8 [L4] Expression Reservoir: From Random Sampling to LIF Decision
 
 Whether a background memory gets mentioned cannot be decided by an independent coin flip each turn—that is mechanical and loses the experience of "holding it in until it bursts out."
 
@@ -231,7 +246,7 @@ if E > threshold:
 
 **Inhibition composition** (converted to leak rate): recent mentions (exponential up), high information density, low R value.
 
-### 3.9 Social Tension Detection: Hard Features + Evidence Accumulation
+### 3.9 [L1.5] Social Tension Detection: Hard Features + Evidence
 
 Whether a background memory is appropriate depends on the "relationship safety signal"—is the current conversation tense? Instead of a tone proxy, we use computable hard features:
 
@@ -256,7 +271,7 @@ A single feature anomaly deducts only a small score (no alarm); multiple simulta
 
 **Cold-start protection: social default baseline.** Meeting a stranger, the brain does not apply the highest standard but assumes "normal and friendly." Similarly, the first few turns have insufficient data and should not raise alarms—use prior baselines.
 
-### 3.10 Predictive Coding Engine: From Kalman to HGF
+### 3.10 [L1.5⇄L3] Predictive Coding Axis: From Kalman to HGF
 
 The six global variables (R, mood, s(t), W_p, pre_activation, evidence) unify under **hierarchical predictive processing**:
 
@@ -548,6 +563,53 @@ Three Q strategies: no Q (rigid), fixed Q=5, HGF dynamic Q.
 | User change | 4.18 ~ 6.45 | all > 2, **detected** |
 
 **Conclusions are stable and do not flip with parameters**—this is a structural result, not tuned to specific values.
+
+#### 4.7.5 Predictive Coding Gating: Four Mechanisms Emerge Spontaneously
+
+After L1.5 gating connects to L3 prediction (Section 3.10), the system needs no separate rule for each phenomenon—four mechanisms **emerge simultaneously**:
+
+| Scenario | Input | Result | Mechanism |
+|---|---|---|---|
+| Habituation | 10 identical complaints | 1st 0.920 → 10th 0.200 | Repeated exposure → precision rises → attenuation |
+| Dishabituation | 11th high-arousal negative | valence_pe 0.35 → gated 1.700 | Emotional PE breaks threshold |
+| Affective bias | Negative memory + neutral input | valence_pe 0.45 → gated 1.140 | Negative prior amplifies neutral signal |
+| Reality check | Predict angry, actual happy | semantic_pe 1.000 → W_p 0.95→0.475 | Severe deviation → force decay precision |
+
+**Key**: no line says "if user repeats 10 times, attenuate"—habituation is the natural result of prediction precision accumulation.
+
+![Figure 12 Predictive coding gating: four scenarios](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-pred-gating-en.png)
+
+#### 4.7.6 Oddball Paradigm: Separating Three PE Types
+
+Programmatically generated Oddball sequences (10 neutral baselines + three deviation types):
+
+| Deviation type | semantic_pe | valence_pe | gated | Behavior |
+|---|---|---|---|---|
+| Semantic only (topic switch) | **1.000** | 0.000 | 1.000 | reality_check triggered |
+| Affective only (emotion reversal) | 0.000 | **0.450** | 1.900 | Normal amplification |
+| Double (both change) | 0.370 | 0.400 | **2.540** | Strongest signal |
+
+**Three deviations correctly separated**—but this exposed a problem: pure semantic deviation triggers reality_check (threshold 0.8)—**normal topic switching also triggers it**, turning the system into a "goldfish". This leads to 4.7.7.
+
+#### 4.7.7 Predictive Coding Axis: Dynamic Threshold and Spring-like Reality Check
+
+Fixed threshold 0.8 is a disaster. Solution: **let the threshold flow with environmental volatility**.
+
+```text
+dynamic_threshold = 0.8 + volatility × 0.5 − ACh × 0.2
+```
+
+`volatility` is EMA of semantic_pe, maintained on the global bus, **driving both input threshold and output learning rate**.
+
+| Scenario | volatility | Dynamic threshold | reality_check |
+|---|---|---|---|
+| Frequent topic switch (chat) | 0.51 | 0.90 | Not triggered (lenient) |
+| 5 stable turns (negotiation) | 0.00 | 0.62 | Triggered (sensitive) |
+| Consecutive extreme deviations | rising | rising | drop_factor 0.48→0.56→0.65 (smooth) |
+
+**This is the boundary between "goldfish memory" and "stubbornness"**—not a constant, but following environmental volatility. The same volatility drives the exit: volatility=0.41 → Q_dynamic=4.10, learning rate 0.98—**entrance and exit share one predictive engine**.
+
+![Figure 13 Predictive coding axis: dynamic threshold and shared volatility](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-pred-axis-en.png)
 
 ---
 
