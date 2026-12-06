@@ -49,10 +49,11 @@ A key property of such signals: **endogenous, global, content-free**. Current AI
 
 ### 1.3 Contributions
 
-- A dual-stream architecture: factual topology + neuromodulatory flow, separated but coupled.
-- Reinterpretation of the tri-state from state value to trajectory derivative, reconciling discrete decisions with continuous states.
-- A dynamical account of grudge/forgiveness: rumination = trajectory reset; forgiveness = target-state reset.
-- Four simulation experiments validating multi-timescale superposition, resonance/competition, and two pressure forms.
+1. **A six-layer architecture** organized by signal lifecycle: L0 Source & Environment → L1.5 Dual-Channel Gating → L1 Transient Microcircuits → L2 Spatial Neuromodulatory Field → L3 Long-term Structural → L4 Effector. Each layer exchanges data flow only with adjacent layers.
+2. **Dual-channel gating**: exteroceptive (semantic, thalamic TRN) and interoceptive (anomaly, insula) separated—**interoception does not participate in semantic matching, only compares deviation from baseline**. This solves the "logs/sensors competing with dialogue for the same gate" problem.
+3. **Predictive coding axis**: entrance (L1.5) and exit (Recall axis) share one `System_Volatility`—the same volatility drives input dynamic threshold and output learning rate. The boundary between "goldfish memory" and "stubbornness" flows with environmental volatility, not a fixed constant.
+4. **Spatial neuromodulatory field**: 4-compartment × 4-neurotransmitter (DA/NE/5-HT/ACh) PDE reaction-diffusion field; spatial concentration gradients are computational variables. Under fatigue, PFC uptake surges and hippocampus slows—the same signal automatically produces "deeper memory, weaker inhibition".
+5. **Four prediction-error mechanisms emerge spontaneously**: habituation (repeated exposure → attenuation), dishabituation (surprise → breakthrough), affective bias (negative prior → amplification of neutral), reality check (severe deviation → precision decay)—no separate rule for each phenomenon.
 
 ---
 
@@ -319,11 +320,75 @@ Q_current = min(Q_base + 2·volatility, 20)
 
 **Dual cold-start protection**: ① initial σ²_trait large → π low → Z diluted; ② even if Z is large, the warm-up penalty (×0.1) suppresses rewriting.
 
+> **Note: W_p's dual meaning.** In Section 3.7, W_p is "write privilege" (how much reconsolidation can change); in Section 3.10, W_p is "Kalman gain" (prior variance share). They are **two views of the same variable**: as privilege it gates memory trajectory update; as gain it equals `σ²_trait/(σ²_trait+σ²_obs)`. The implementation has one W_p, not two.
+
+### 3.11 [L2] Mathematical Form of the Spatial Neuromodulatory Field
+
+**4 compartments**: 0 = LC/VTA (source, releases NE/DA), 1 = hippocampus (HPC, memory encoding), 2 = prefrontal cortex (PFC, inhibitory control), 3 = amygdala (AMY, emotional arousal).
+
+**Reaction-diffusion equation**:
+
+```text
+∂C_nt/∂t = D·∇²C_nt − U_nt·C_nt + S_nt(t)
+```
+
+where `C_nt` is the concentration vector of one neurotransmitter across 4 compartments, `D` is the diffusion coefficient, `U_nt` is per-compartment uptake (diagonal), `S_nt` is the release source.
+
+**Discretization**: graph Laplacian `L` (asymmetric distances) replaces `∇²`, advanced with Crank-Nicolson:
+
+```text
+(I − Δt/2·M)·C_{t+1} = (I + Δt/2·M)·C_t + Δt·S_t
+M = L − U
+```
+
+**Stability**: Crank-Nicolson is unconditionally stable (A is symmetric positive definite); no CFL condition. **Boundary**: no-flux (Neumann)—neurotransmitters do not leave the system, only diffuse between compartments.
+
+**Parameters** (v0 estimates, to be calibrated): `D=0.5`, distance matrix `[[0,1,3,2],[1,0,2,1],[3,2,0,2],[2,1,2,0]]`, uptake differs by NT/compartment (e.g., PFC NE uptake rises from 0.2 to 1.0 under fatigue—"pump" overload).
+
+**4-NT → L3 state mapping**:
+
+| NT | Function | Maps to L3 |
+|---|---|---|
+| DA | Prediction error / reward | W_p (plasticity) |
+| NE | Arousal / alertness | s(t).arousal |
+| 5-HT | Mood / resilience | Mood baseline μ |
+| ACh | Precision / attention | gating gain π |
+
+**R mapping**: `R ≈ f(NE, ACh)`—physiological resource is a readout of the "alertness-precision balance", **not an independent variable**.
+
+**Are 5-HT and Mood redundant?** No: 5-HT is **neurotransmitter concentration** (chemical layer, fast); Mood is an **OU-process slow variable** (state layer, slow). 5-HT drives Mood's reversion rate (θ = k·[5-HT]), but Mood is also affected by memory impact. **Chemical layer drives; state layer integrates.**
+
+**Is a memory node one tier or three tier components?**
+
+It is **one tier + one 4-D state**:
+- Each memory is assigned to **one** τ tier by type (fast 6h / medium 100h / slow 500h)
+- But its state `s(t)` is **4-D** (valence / arousal / salience / resource)
+- **Tier count (3) and dimension count (4) are orthogonal**: τ decides decay speed, the 4 dimensions decide "what decays"
+
 ---
 
 ## 4 Experiments
 
-Four simulation experiments; code and data in the appendix. Environment: Python 3.12 + NumPy + Matplotlib.
+Code and data in the appendix. Environment: Python 3.12 + NumPy + Matplotlib.
+
+**Experiment summary** (14 experiments: four foundational + ten recall/gating/predictive-coding):
+
+| # | Experiment | Type | Key result |
+|---|---|---|---|
+| 4.1 | Multi-timescale superposition | foundational | spike + long tail |
+| 4.2 | Trajectory crossing | foundational | resonance/competition |
+| 4.3 | Sustained pressure vs abrupt shock | foundational | different shapes |
+| 4.4 | Joint simulation | foundational | three tiers × two pressures |
+| 4.5 | Does three-tier help? | controlled | 1.38× (three-tier + recall) |
+| 4.6 | Ablation | ablation | −recall = −24% |
+| 4.7 | Recall three scenarios | recall | 14/50, 10/200, 0.661→0.749 |
+| 4.7.1 | Reservoir vs random | decision | 92.3% vs 84.6% |
+| 4.7.2 | SSI comparison | social | geometric vs evidence |
+| 4.7.3 | HGF dynamic Q | predictive coding | Q 1.0→12.0→2.8 |
+| 4.7.4 | Sensitivity | parameters | conclusions do not flip |
+| 4.7.5 | Predictive coding gating | gating | four mechanisms emerge |
+| 4.7.6 | Oddball three deviations | gating | semantic/affective/double separated |
+| 4.7.7 | Predictive coding axis | predictive coding | dynamic threshold + shared volatility |
 
 ### 4.1 Experiment 1: Multi-Timescale Superposition
 
@@ -637,19 +702,34 @@ Dual-Stream does not replace storage but supplies the **temporal dimension**. It
 14. **Statistical significance.** 100 events, single run; need multiple seeds + confidence intervals + effect sizes.
 15. **Missing behavioral validation.** Selectivity is a simulation metric, not "users feel AI remembers naturally." Subjective continuity, naturalness of recall timing, emotional safety, trust, long-term retention—and ethical review for AI companion scenarios.
 
-### 5.3 Next Steps
+### 5.3 Open Problems (self-audit + reviewer perspective)
+
+**1. s_target not implemented.** Section 3.1 defines "forgiveness" as `s_target` reset to zero, but the code has no `s_target` variable—current implementation only has w_inh decay and breakthrough. This mechanism exists only conceptually.
+
+**2. Habituation conflicts with "grudge".** Repeated recall increases frequent_resets → raises threshold → harder to reset; meanwhile `w_inh += HABITUATION_RATE` → even harder. But the document says "grudge = repeated reactivation maintains trajectory reset". **Negative memories become harder to reset with more recall—that is desensitization, not grudge.** The valence sign must enter the mechanism: negative high-arousal memories should be reinforced by reconsolidation, not suppressed by habituation; or distinguish "intrusive recall" (automatic, habituated) from "active rumination" (volitional, not habituated).
+
+**3. Does L4 expression trigger reconsolidation?** If "speaking" counts as a retrieval, L4 output would reverse-trigger L3 reconsolidation. Currently `last_recall` and `last_express` are not separated—the same node could be repeatedly reset by expression.
+
+**4. Dual-stream graph coupling not implemented.** Section 3.5 says "factual graph + neuromodulatory dynamics" are separated but coupled, but v0 is single-node event-based; `A_ij` coupling is not in the pseudocode. "Dual" degenerates to single-node in the recall pseudocode.
+
+**5. L1.5⇄L3 vs "adjacent only".** The six-layer principle is "each layer exchanges **data flow** only with adjacent layers", but the predictive coding axis is a **cross-layer modulatory signal** (not data flow). Analogy: neurotransmitters can diffuse over distance without step-by-step relay—modulation is not bound by adjacency, only data is.
+
+**6. Tri-state derivative not implemented.** The document says tri-state is `sign(ds/dt)`, but recall pseudocode is event-based reset without continuous derivative. How five-parameter/tri-state update online is unwritten.
+
+### 5.4 Next Steps
 
 1. Calibrate `τ` with real memory data (pending instrumentation).
 2. Implement rumination-loop interruption (sleep-phase edge weakening).
 3. A/B comparison against existing memory systems (retrieval relevance, recall latency distribution).
+4. Implement s_target reset (forgiveness) and separate L4 expression from recall.
 
 ---
 
 ## 6 Conclusion
 
-We propose Dual-Stream: factual structure defines topology, neuromodulatory dynamics define trajectories. The core contribution is formalizing "how memory changes over time" as continuous state trajectories, validated through four simulations covering multi-timescale, resonance/competition, and two pressure forms.
+We propose a neuroscience-grounded six-layer memory architecture (NGMS): L0 Source & Environment, L1.5 Dual-Channel Gating, L1 Transient Microcircuits, L2 Spatial Neuromodulatory Field, L3 Long-term Structural, L4 Effector. The core contribution is formalizing "how memory changes over time" as continuous state trajectories, and demonstrating: **multi-timescale provides temporal texture only; selectivity mainly comes from recall reset; the predictive coding axis gives the system the ability to "see the world with expectations."**
 
-The architecture's value is not replacing existing memory systems but supplying their missing **temporal dimension**. Real-parameter calibration and alignment with human experience are the next steps.
+The architecture's value is not replacing existing memory systems but supplying their missing **temporal dimension** and **spatial neuromodulatory dimension**. Real-parameter calibration, residual fixes (see 5.3), and alignment with human experience are the next steps.
 
 ---
 
