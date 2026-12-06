@@ -630,6 +630,12 @@ Dual-Stream does not replace storage but supplies the **temporal dimension**. It
 7. **Evidence weights hand-set.** The Bayesian evidence weights (−1.5/−1.0/−0.5) are arbitrary and need calibration with real conversations.
 8. **Cold-start baseline untuned.** Prior values (20 chars/turn, 60-second gap) have not been tested in real dialogue.
 9. **Reservoir leak rate and threshold.** leakage=0.25 and threshold 0.8 have only seen one simulation round; longer sequences are needed.
+10. **Recall stream is endogenous (circularity risk).** Recall sampling in 4.5.3 uses current intensity, creating positive feedback: high intensity → more sampling → reset → higher intensity. Proving recall reset works from this has circularity risk; needs external query streams or uniform-sampling control.
+11. **No independent validation set.** Single-layer τ=1564h and three-tier scale=5.59× were searched on the same test set; 1.20×/1.38× carry optimistic bias. Cross-validation needed.
+12. **Missing spaced-repetition baselines.** FSRS, SM-2, ACT-R base-level activation are conceptually close to recall reset (stability/difficulty); v0 does not compare them—must be added.
+13. **Incomplete ablations.** Only tiers/recall/affect ablated; w_inh decay, breakthrough, habituation, mood safety lock, graph coupling are not—yet these are v1's core mechanisms.
+14. **Statistical significance.** 100 events, single run; need multiple seeds + confidence intervals + effect sizes.
+15. **Missing behavioral validation.** Selectivity is a simulation metric, not "users feel AI remembers naturally." Subjective continuity, naturalness of recall timing, emotional safety, trust, long-term retention—and ethical review for AI companion scenarios.
 
 ### 5.3 Next Steps
 
