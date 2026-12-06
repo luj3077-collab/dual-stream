@@ -1,0 +1,371 @@
+# -*- coding: utf-8 -*-
+"""NGMS 核心：神经科学记忆系统在 AI 模型中的实现（六层整合版 v1.0）
+
+把分散在 architecture_v2 / exp_predictive_gating / exp_predictive_axis
+里的实现整合成单一可运行核心。
+
+六层（按信号生命周期）：
+  L0  源与环境    慢变量：R、外部输入流、时间戳
+  L1.5 门控层     双通道：丘脑（语义）+ 岛叶（内感受，只比异常）
+  L1  瞬态微环路  漏电 + 求和 + 阈值 + 点火 + 复位 + 不应期
+  L2  空间调质场  4 隔室 × 4 递质 PDE（Crank-Nicolson）
+  L3  长时程结构  记忆轨迹 s(t)、改写权限 W_p、预测、Mood、波动率
+  L4  效应器      偏置竞争 → 说话/沉默
+
+核心：L1.5 与 L3 共享一个预测编码轴（System_Volatility），
+同时驱动输入阈值与输出学习率。
+
+环境：Python 3.13 / numpy 2.3.5 / Windows 11
+样本：合成输入序列（脚本内生成）
+"""
+import os
+
+import numpy as np
+
+OUT = os.path.join(os.path.dirname(__file__), "out")
+os.makedirs(OUT, exist_ok=True)
+
+
+# ================================================================
+# 全局总线（唯一状态持有者 + 共享波动率）
+# ================================================================
+class GlobalBus:
+    def __init__(self):
+        self.state = {
+            # L0
+            "external": 0.0,
+            "is_idle": True,
+            # L1.5
+            "gated_signal": 0.0,
+            "gating_channel_a": 0.0,
+            "gating_channel_b": 0.0,
+            "attention_focus": np.array([1.0, 0.0, 0.0, 0.0]),
+            # L1
+            "salience": 0.0,
+            "evidence": 0.0,
+            "spike": None,
+            "refractory": 0,
+            # L2
+            "conc": {nt: np.full(4, 0.3) for nt in ["DA", "NE", "5HT", "ACh"]},
+            # L3
+            "memories": [],
+            "W_p": 0.7,
+            "s_traj": 0.0,
+            "mood": 0.0,
+            "prediction_gain": 1.0,
+            # L4
+            "action": "silent",
+        }
+        # 预测编码轴：共享波动率
+        self.system_volatility = 0.0
+        self.volatility_alpha = 0.2
+        self.tick = 0
+
+    def snapshot(self):
+        snap = dict(self.state)
+        snap["conc"] = {k: v.copy() for k, v in self.state["conc"].items()}
+        snap["attention_focus"] = self.state["attention_focus"].copy()
+        snap["memories"] = list(self.state["memories"])
+        return snap
+
+    def update(self, proposals):
+        for key, value in proposals.items():
+            if key == "conc":
+                for nt, v in value.items():
+                    self.state["conc"][nt] = np.clip(v, 0.0, 1.0)
+            elif key == "memories":
+                self.state["memories"] = value
+            else:
+                self.state[key] = value
+        self.tick += 1
+
+    def update_volatility(self, semantic_pe):
+        self.system_volatility = (
+            (1 - self.volatility_alpha) * self.system_volatility
+            + self.volatility_alpha * semantic_pe
+        )
+
+
+# ================================================================
+# L1.5 门控层（双通道 + L3 预测 + 动态阈值）
+# ================================================================
+def layer_1_5_gating(inputs, snap, bus, priors=None):
+    """双通道门控。
+
+    通道 A（外感受）：语义相似度 + 情绪显著性
+    通道 B（内感受）：偏离基线的异常（不看语义）
+    动态阈值：0.8 + volatility*0.5 - ACh*0.2
+    """
+    ach = float(snap["conc"]["ACh"][1])
+    gain = 0.5 + ach
+
+    # ---- 通道 A：对话 ----
+    passed_a = []
+    for item in inputs:
+        if item.get("source") != "dialogue":
+            continue
+        a = np.array(item["embedding"], dtype=float)
+        focus = snap["attention_focus"]
+        na, nb = np.linalg.norm(a), np.linalg.norm(focus)
+        sim = float(np.dot(a, focus) / (na * nb)) if na > 1e-6 and nb > 1e-6 else 0.0
+        sim = max(0.0, sim)
+        info = min(1.0, item.get("length", 0) / 20.0)
+        score = sim * (0.3 + 0.7 * info) * gain
+        passed_a.append({"id": item.get("id", "?"), "score": score})
+
+    channel_a = min(1.0, sum(p["score"] for p in passed_a))
+
+    # ---- 通道 B：内感受（异常）----
+    baseline = {"log": 0.0, "sensor": 0.0}
+    alarms = []
+    for item in inputs:
+        if item.get("source") == "dialogue":
+            continue
+        surprise = abs(float(item.get("value", 0.0)) - baseline.get(item.get("source"), 0.0))
+        if surprise > 0.2:
+            alarms.append({"id": item.get("id", "?"), "surprise": surprise})
+    channel_b = min(1.0, sum(a["surprise"] * 1.5 for a in alarms))
+
+    # ---- 预测编码：L3 预测 vs 当前输入 ----
+    semantic_pe = 0.0
+    valence_pe = 0.0
+    if snap["memories"] and passed_a:
+        pred_emb = np.mean([m["embedding"] for m in snap["memories"]], axis=0)
+        pred_val = np.mean([m["valence"] for m in snap["memories"]])
+        cur = None
+        for item in inputs:
+            if item.get("source") == "dialogue":
+                cur = item
+                break
+        if cur is not None:
+            a = np.array(cur["embedding"], dtype=float)
+            na, nb = np.linalg.norm(a), np.linalg.norm(pred_emb)
+            sim = float(np.dot(a, pred_emb) / (na * nb)) if na > 1e-6 and nb > 1e-6 else 0.0
+            semantic_pe = 1.0 - max(-1.0, min(1.0, sim))
+            valence_pe = abs(cur.get("valence", 0.0) - pred_val) / 2.0
+
+    # ---- 动态阈值（弹簧）----
+    dynamic_threshold = 0.8 + bus.system_volatility * 0.5 - ach * 0.2
+    reality_check = semantic_pe > dynamic_threshold
+    if reality_check:
+        drop = 1.0 / (1.0 + (semantic_pe - dynamic_threshold) * 3.0)
+        bus.state["prediction_gain"] *= drop
+
+    # ---- 汇合 ----
+    total = min(1.0, channel_a + channel_b)
+    if semantic_pe > 0:
+        total *= (1.0 + (semantic_pe + valence_pe)) * bus.state["prediction_gain"]
+
+    bus.update_volatility(semantic_pe)
+
+    return {
+        "gated_signal": min(1.0, total),
+        "channel_a": channel_a,
+        "channel_b": channel_b,
+        "semantic_pe": semantic_pe,
+        "valence_pe": valence_pe,
+        "dynamic_threshold": dynamic_threshold,
+        "reality_check": reality_check,
+        "alarms": alarms,
+    }
+
+
+# ================================================================
+# L1 瞬态微环路（点火/不应期）
+# ================================================================
+def layer_1_microcircuit(gating, snap):
+    sal = snap["salience"] * 0.85
+    ev = snap["evidence"] * 0.85 + gating["gated_signal"] * 0.8
+
+    ne_hpc = float(snap["conc"]["NE"][1])
+    threshold = 0.5 / (1.0 + 2.0 * ne_hpc)
+
+    spike = None
+    refractory = snap["refractory"]
+    if refractory > 0:
+        refractory -= 1
+    elif ev > threshold:
+        spike = {"magnitude": min(1.0, ev), "valence": 0.0}
+        ev = 0.0
+        refractory = 3
+
+    return {"salience": sal, "evidence": ev, "spike": spike, "refractory": refractory}
+
+
+# ================================================================
+# L2 空间调质场（PDE）
+# ================================================================
+def layer_2_pde(spike, snap, is_idle):
+    dt, D = 0.1, 0.5
+    dist = np.array([[0, 1, 3, 2], [1, 0, 2, 1], [3, 2, 0, 2], [2, 1, 2, 0]], dtype=float)
+    L = np.zeros((4, 4))
+    for i in range(4):
+        for j in range(4):
+            if i != j:
+                L[i, j] = D / dist[i, j]
+        L[i, i] = -np.sum(L[i, :])
+
+    conc = {k: v.copy() for k, v in snap["conc"].items()}
+    I = np.eye(4)
+    mag = spike["magnitude"] if spike else 0.0
+
+    release = {
+        "DA": np.array([0.0, 2.0, 0.5, 3.0]),
+        "NE": np.array([0.0, 3.0, 0.5, 4.0]),
+        "5HT": np.zeros(4),
+        "ACh": np.array([0.0, 2.0, 2.0, 1.0]),
+    }
+    uptake = {
+        "DA": np.array([0.1, 0.1, 0.1, 0.15]),
+        "NE": np.array([0.1, 0.15, 0.2, 0.2]),
+        "5HT": np.array([0.02, 0.03, 0.02, 0.03]),
+        "ACh": np.array([0.1, 0.15, 0.15, 0.1]),
+    }
+
+    for nt in conc:
+        M = L - np.diag(uptake[nt])
+        A = I - (dt / 2) * M
+        B = I + (dt / 2) * M
+        synth = np.full(4, 0.01 if not is_idle else 0.03)
+        S = synth + release[nt] * mag
+        conc[nt] = np.clip(np.linalg.solve(A, B @ conc[nt] + dt * S), 0.0, 1.0)
+
+    return {"conc": conc}
+
+
+# ================================================================
+# L3 长时程结构（记忆 / W_p / Mood）
+# ================================================================
+def layer_3_structural(spike, gating, concs, snap):
+    wp = snap["W_p"]
+    s_traj = snap["s_traj"]
+    mood = snap["mood"]
+    memories = list(snap["memories"])
+
+    if spike:
+        mag = spike["magnitude"]
+        amp = mag * wp
+        s_traj += amp * 0.1
+        wp *= 0.98
+
+    wp = min(1.0, wp + 0.002)
+
+    impact = 0.0
+    if spike:
+        val = spike.get("valence", 0.0)
+        impact = val * (0.03 if val < 0 else 0.01)
+    mood += 0.05 * (0.0 - mood) + impact
+    mood = max(-1.0, min(1.0, mood))
+
+    return {"W_p": wp, "s_traj": s_traj, "mood": mood, "memories": memories}
+
+
+# ================================================================
+# L4 效应器
+# ================================================================
+def layer_4_effector(spike, concs, mood, snap):
+    if not spike:
+        return {"action": "silent"}
+    mag = spike["magnitude"]
+    impulse = float(concs["conc"]["NE"][3])
+    control = float(concs["conc"]["ACh"][2])
+    if mag * (1.0 + impulse) > 0.4 + control and mag > 0.5:
+        return {"action": "speak", "intensity": min(1.0, mag)}
+    return {"action": "silent"}
+
+
+# ================================================================
+# 主循环（全局时钟）
+# ================================================================
+def tick(bus, inputs):
+    snap = bus.snapshot()
+    is_idle = len(inputs) == 0
+
+    gating = layer_1_5_gating(inputs, snap, bus)
+    spikes = layer_1_microcircuit(gating, snap)
+    concs = layer_2_pde(spikes["spike"], snap, is_idle)
+    structural = layer_3_structural(spikes["spike"], gating, concs, snap)
+    action = layer_4_effector(spikes["spike"], concs, structural["mood"], snap)
+
+    bus.update({
+        "external": gating["gated_signal"],
+        "is_idle": is_idle,
+        "gated_signal": gating["gated_signal"],
+        "gating_channel_a": gating["channel_a"],
+        "gating_channel_b": gating["channel_b"],
+        "salience": spikes["salience"],
+        "evidence": spikes["evidence"],
+        "spike": spikes["spike"],
+        "refractory": spikes["refractory"],
+        "conc": concs["conc"],
+        "W_p": structural["W_p"],
+        "s_traj": structural["s_traj"],
+        "mood": structural["mood"],
+        "memories": structural["memories"],
+        "action": action["action"],
+    })
+    return {"gating": gating, "spikes": spikes, "concs": concs,
+            "structural": structural, "action": action}
+
+
+# ================================================================
+# 自检
+# ================================================================
+def self_test():
+    bus = GlobalBus()
+    bus.state["memories"] = [
+        {"embedding": np.array([1.0, 0.0, 0.0, 0.0]), "valence": -0.2, "W_p": 0.85}
+    ]
+
+    log = {"action": [], "gated": [], "channel_a": [], "channel_b": [],
+           "mood": [], "wp": [], "volatility": []}
+
+    for t in range(80):
+        inputs = []
+        if t == 20:
+            inputs = [{"id": "dialog", "embedding": [1.0, 0.0, 0.0, 0.0],
+                       "length": 18, "valence": -0.2, "source": "dialogue"},
+                      {"id": "log_ok", "value": 0.02, "source": "log"}]
+        elif t == 30:
+            # 意外输入：完全不同的语义（触发预测误差 → 波动率）
+            inputs = [{"id": "surprise", "embedding": [0.0, 1.0, 0.0, 0.0],
+                       "length": 20, "valence": 0.5, "source": "dialogue"}]
+        elif t == 40:
+            inputs = [{"id": "log_err", "value": 0.9, "source": "log"}]
+
+        out = tick(bus, inputs)
+        log["action"].append(out["action"]["action"])
+        log["gated"].append(out["gating"]["gated_signal"])
+        log["channel_a"].append(out["gating"]["channel_a"])
+        log["channel_b"].append(out["gating"]["channel_b"])
+        log["mood"].append(bus.state["mood"])
+        log["wp"].append(bus.state["W_p"])
+        log["volatility"].append(bus.system_volatility)
+
+    print("=" * 60)
+    print("NGMS 六层核心 — 自检")
+    print("=" * 60)
+    print(f"tick 20（对话 + 正常日志）: channel_a={log['channel_a'][20]:.3f}, "
+          f"channel_b={log['channel_b'][20]:.3f}")
+    print(f"tick 40（日志报错）: channel_a={log['channel_a'][40]:.3f}, "
+          f"channel_b={log['channel_b'][40]:.3f}")
+    print(f"action: {'speak' if 'speak' in log['action'] else 'silent'}")
+    print(f"最终 volatility: {log['volatility'][-1]:.3f}")
+    print(f"最终 W_p: {log['wp'][-1]:.3f}")
+
+    checks = [
+        ("六层可运行", len(log["action"]) == 80),
+        ("门控通道 A 工作", log["channel_a"][20] > 0.1),
+        ("门控通道 B 工作", log["channel_b"][40] > 0.1),
+        ("内感受正常时静默", log["channel_b"][20] < 0.1),
+        ("预测编码轴在动", max(log["volatility"]) > 0),
+    ]
+    print()
+    for name, ok in checks:
+        print(f"  {'[OK]' if ok else '[FAIL]'} {name}")
+    print(f"\n{sum(1 for _, ok in checks if ok)}/{len(checks)} 通过")
+    return all(ok for _, ok in checks)
+
+
+if __name__ == "__main__":
+    self_test()

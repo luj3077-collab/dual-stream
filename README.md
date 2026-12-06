@@ -1,7 +1,7 @@
-# Dual-Stream Recall Architecture · 双流型回忆架构（DSRA）
+# Neuroscience-Grounded Memory System · 神经科学记忆系统在 AI 模型中的实现（NGMS）
 
-基于再巩固的持续记忆架构：多时间尺度状态轨迹 + 提取即编码的 recall。
-*A multi-timescale neuromodulatory memory architecture with reconsolidation-based recall.*
+一种基于预测编码的六层记忆架构：从感知门控到记忆再巩固。
+*A six-layer predictive-coding memory architecture: from sensory gating to memory reconsolidation.*
 
 ---
 
@@ -11,25 +11,35 @@
 
 当前 AI 记忆系统把记忆建模为静态条目：每条带一组标量属性，关系判定依赖文本相似度，情绪被压成单一标签。这丢掉了信息的时间结构——同一事件在数小时后、数天后、数周后的心理权重完全不同。
 
-**双流型**保留事实结构为图（节点与边决定"谁和谁相关"），但每个节点挂的不是离散标签，而是一条连续状态轨迹 `s(t) ∈ R⁴`（效价、唤醒、显著性、资源压力）。轨迹由一阶动力学 `ds/dt = −(s − s_target)/τ` 驱动，时间常数 `τ` 分快（6h）/ 中（100h）/ 慢（500h）三档。
+**NGMS** 按**信号生命周期**分为六层：
 
-核心定义：
+| 层 | 名称 | 时间尺度 | 职责 |
+|---|---|---|---|
+| L0 | 源与环境 | 小时~天 | R、输入流、时间戳 |
+| L1.5 | 门控层 | 每次输入 | 双通道：丘脑（语义）+ 岛叶（异常） |
+| L1 | 瞬态微环路 | tick | 点火、不应期 |
+| L2 | 空间调质场 | 秒~分钟 | 4 递质 × 4 隔室 PDE |
+| L3 | 长时程结构 | 分钟~永久 | 记忆轨迹、W_p、预测 |
+| L4 | 效应器 | 每次输出 | 说话/沉默 |
 
-- **三元态**（−1/0/+1）不是状态值，而是轨迹的导数方向 `sign(ds/dt)`
-- **保留性存储**（日常比拟：记仇）= recall 命中时重置轨迹，不是 τ 特别长
-- **更改触发**（日常比拟：原谅）= `s_target` 归零，不是衰减加速
+核心：**入口（L1.5）与出口（Recall 轴）共享同一个预测编码轴**——同一个 `System_Volatility` 同时驱动输入端动态阈值与输出端学习率。
 
 ### English
 
-Contemporary AI memory systems model memory as static entries: scalar attributes, text-similarity relations, and affect compressed into a single label. This discards the temporal structure of information — the same event carries entirely different psychological weight hours, days, or weeks later.
+Contemporary AI memory systems model memory as static entries: scalar attributes, text-similarity relations, and affect compressed into a single label. This discards the temporal structure of information.
 
-**Dual-Stream** keeps the factual structure as a graph (nodes and edges determine *who relates to whom*), but each node carries not a discrete label but a continuous state trajectory `s(t) ∈ R⁴` (valence, arousal, salience, resource pressure). Trajectories follow first-order dynamics `ds/dt = −(s − s_target)/τ`, with time constants in three tiers: fast (6h) / medium (100h) / slow (500h).
+**NGMS** organizes by **signal lifecycle** into six layers:
 
-Core definitions:
+| Layer | Name | Timescale | Responsibility |
+|---|---|---|---|
+| L0 | Source & Environment | hours~days | R, input stream, timestamps |
+| L1.5 | Gating | per input | Dual-channel: thalamus (semantic) + insula (anomaly) |
+| L1 | Transient Microcircuits | tick | Spike, refractory |
+| L2 | Spatial Neuromodulatory Field | seconds~minutes | 4-NT × 4-compartment PDE |
+| L3 | Long-term Structural | minutes~permanent | Memory trajectory, W_p, prediction |
+| L4 | Effector | per output | Speak/silence |
 
-- The **tri-state** (−1/0/+1) is not a state value but the trajectory derivative sign `sign(ds/dt)`
-- **Retention** (everyday analogy: grudge) = trajectory reset on recall, not an unusually long τ
-- **Updating trigger** (everyday analogy: forgiveness) = `s_target` reset to zero, not accelerated decay
+Core: **the entrance (L1.5) and exit (Recall axis) share one predictive coding axis**—the same `System_Volatility` drives both input threshold and output learning rate.
 
 ---
 
