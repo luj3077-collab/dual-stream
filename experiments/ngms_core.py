@@ -337,12 +337,14 @@ def layer_3_structural(spike, gating, concs, snap):
         mag = spike["magnitude"]
         amp = mag * wp
         s_traj += amp * 0.1
-        # 冻结（化石化）：W_p 随写入缓慢衰减（独立于三态）
+        # 冻结（化石化）：每次写入后 W_p 额外多衰减一点
         wp *= 0.98
 
-    # W_p 的长期行为：独立连续衰减 + R 驱动恢复
-    # 注意：三态的 -1 不直接改 W_p，它只切断瞬态增益
-    wp = min(1.0, wp + 0.002)
+    # W_p 的长期行为：每 tick 都衰减 + 每 tick 都恢复
+    # 平衡点 W* = recovery / (1−decay) = 0.0013 / 0.002 ≈ 0.65
+    # 关键：衰减必须每 tick 发生，否则恢复会变成线性增长（永远不会平衡）
+    wp *= 0.998
+    wp = min(1.0, wp + 0.0013)
     wp = max(0.0, wp)
 
     impact = 0.0
@@ -383,12 +385,16 @@ def tick(bus, inputs):
     action = layer_4_effector(spikes["spike"], concs, structural["mood"], snap)
 
     # 边权重更新（NMDA 巧合，乘性饱和）
+    # 注意：v0 的 L1 是全局的（没有节点级），所以"哪个节点放电"是简化映射：
+    #   前级 = 触发源（对话输入 → LC/VTA）
+    #   后级 = 去极化的脑区（局部 NE 高 → 海马/杏仁核）
+    # 这是已知的简化，不是 bug——节点级 L1 是 v0.5 的事
     pre = np.zeros(4, dtype=bool)
     post = np.zeros(4, dtype=bool)
     if spikes["spike"]:
-        pre[0] = True  # 源节点放电
-        post[1] = float(snap["conc"]["NE"][1]) > 0.3  # 海马去极化
-        post[3] = float(snap["conc"]["NE"][3]) > 0.3  # 杏仁核去极化
+        pre[0] = True
+        post[1] = float(snap["conc"]["NE"][1]) > 0.3
+        post[3] = float(snap["conc"]["NE"][3]) > 0.3
     bus.edges.update(pre, post)
 
     bus.update({
