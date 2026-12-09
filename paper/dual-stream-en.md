@@ -676,6 +676,70 @@ dynamic_threshold = 0.8 + volatility × 0.5 − ACh × 0.2
 
 ![Figure 13 Predictive coding axis: dynamic threshold and shared volatility](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-pred-axis-en.png)
 
+#### 4.8 Dynamical Stability: Tri-State Hysteresis, NMDA Saturation, Phasic/Tonic DA
+
+This section validates three v0.4 mechanisms that solve engineering problems: self-excitation, deadlock, and chatter.
+
+**8.1 Tri-state hysteresis (anti-chatter)**
+
+Tri-state (+1/0/−1) comparing raw thresholds chatters around the boundary. Adding hysteresis (double threshold) + cooldown:
+
+| Scenario | No hysteresis | Hysteresis | Improvement |
+|---|---|---|---|
+| 300 ticks noise | 104 switches | 35 switches | **−66%** |
+
+![Figure 14 Tri-state hysteresis and NMDA multiplicative saturation](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-tristate-en.png)
+
+**8.2 NMDA multiplicative saturation**
+
+Edge weight update uses `w += lr·(1−w)` (not linear `+0.05`):
+
+- Linear: hits ceiling after 20 repetitions (1.0), no "harder to strengthen as it saturates"
+- Multiplicative: reaches 0.995 after 100, increment decreases
+
+**8.3 R only enters L2: spatial specificity**
+
+**R does not multiply layer parameters** (that causes global over-pressure deadlock). R controls only L2 synthesis rate and local uptake; each layer reads local concentration:
+
+| Brain region | Normal R=1 | Tired R=0.2 | Change |
+|---|---|---|---|
+| Hippocampus | 0.832 | **0.930** | **+12%** (more sensitive) |
+| PFC | 0.631 | **0.417** | **−34%** (down) |
+| Amygdala | 0.877 | 0.956 | +9% |
+
+**Same R, hippocampus more sensitive, PFC down**—the mathematical form of "tired = emotional but irrational."
+
+![Figure 15 R spatial specificity](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-spatial-en.png)
+
+**8.4 Phasic vs tonic DA**
+
+Dopamine has two modes: phasic (transient burst, learning) and tonic (low-frequency baseline, homeostasis).
+
+W_p recovery must read the **tonic baseline** (low-pass filtered), not the instantaneous value:
+
+```text
+da_tonic(t+1) = (1−α)·da_tonic(t) + α·DA(t)
+α = 1 − exp(−Δt/T_half)   # T_half = 30 minutes
+```
+
+**α is not a constant**: as tick interval changes, α changes (1s → 0.00056; 60s → 0.033).
+
+| State | DA_tonic | W_p equilibrium |
+|---|---|---|
+| Normal | 0.333 | 0.637 |
+| Tired | 0.057 | **0.378** |
+
+**Tired W_p locks at 0.378**—memory more rigid (new stimulus can only rewrite 37.8%), but not deadlocked.
+
+![Figure 16 Phasic/tonic DA](D:/deepseek Harmes/dsh-pet/lab/dual-stream/out/en/exp-tonic-en.png)
+
+**8.5 Two feedback loops**
+
+- **L4 → L1.5** (self-perception): spoken output becomes next-round input. Measured: gated rises 0.03-0.06 in all scenarios, speak count +3 in mixed scenario
+- **L3 → L0** (resource modulation): negative memories consume R. Measured: R drops 0.023 with negative memories, no effect without
+
+**These two loops turn the system from an open pipeline into a closed circuit.**
+
 ---
 
 ## 5 Discussion

@@ -121,6 +121,7 @@ class GlobalBus:
             "refractory": 0,
             # L2
             "conc": {nt: np.full(4, 0.3) for nt in ["DA", "NE", "5HT", "ACh"]},
+            "da_tonic": np.full(4, 0.3),   # 紧张性 DA 基线（低通滤波）
             # L3
             "memories": [],
             "W_p": 0.7,
@@ -173,7 +174,7 @@ class GlobalBus:
 # ================================================================
 # L0 源与环境（R 的计算，含 L3 → L0 回写）
 # ================================================================
-def layer_0_resource(snap, tick_index=0, cycle_ticks=1000):
+def layer_0_resource(snap, tick_index=0, cycle_ticks=1000, use_memory=True):
     """资源 R = 基础水平 − token 压力 − 负性记忆消耗。
 
     L3 → L0 回写：持续活跃的负性记忆会消耗资源（焦虑让人更容易累）。
@@ -187,10 +188,12 @@ def layer_0_resource(snap, tick_index=0, cycle_ticks=1000):
     # 2. token/上下文压力（v0 用点火密度代理）
     # 3. L3 → L0：负性记忆的持续消耗
     #    R = base − α·Σ(W_p · negativity)
-    negativity = sum(
-        m.get("W_p", 0.5) * max(0.0, -m.get("valence", 0.0))
-        for m in snap.get("memories", [])
-    )
+    negativity = 0.0
+    if use_memory:
+        negativity = sum(
+            m.get("W_p", 0.5) * max(0.0, -m.get("valence", 0.0))
+            for m in snap.get("memories", [])
+        )
     r = base - 0.02 * negativity
 
     return max(0.0, min(1.0, r))
@@ -322,7 +325,14 @@ def layer_1_microcircuit(gating, snap, bus):
 # ================================================================
 # L2 空间调质场（PDE）
 # ================================================================
-def layer_2_pde(spike, snap, is_idle):
+def layer_2_pde(spike, snap, is_idle, R=1.0):
+    """L2 化学池：R 的唯一入口。
+
+    R 不直接乘各层参数——它只控制：
+      1. 合成速率（疲惫时递质恢复慢）
+      2. 局部摄取率（疲惫时 PFC 抽水机变强、海马变弱 → 空间特异分化）
+    各层读的是局部浓度，不是 R。
+    """
     dt, D = 0.1, 0.5
     dist = np.array([[0, 1, 3, 2], [1, 0, 2, 1], [3, 2, 0, 2], [2, 1, 2, 0]], dtype=float)
     L = np.zeros((4, 4))
@@ -336,28 +346,48 @@ def layer_2_pde(spike, snap, is_idle):
     I = np.eye(4)
     mag = spike["magnitude"] if spike else 0.0
 
+    # R 调制局部摄取：疲惫时 PFC 抽水机变强、海马变弱
+    fatigue = 1.0 - R
+    uptake_hpc = max(0.02, 0.15 - fatigue * 0.1)
+    uptake_pfc = 0.2 + fatigue * 0.8
+
     release = {
-        "DA": np.array([0.0, 2.0, 0.5, 3.0]),
-        "NE": np.array([0.0, 3.0, 0.5, 4.0]),
+        "DA": np.array([0.0, 0.8, 0.2, 1.0]),
+        "NE": np.array([0.0, 1.2, 0.3, 1.5]),
         "5HT": np.zeros(4),
-        "ACh": np.array([0.0, 2.0, 2.0, 1.0]),
+        "ACh": np.array([0.0, 0.8, 0.8, 0.5]),
     }
     uptake = {
         "DA": np.array([0.1, 0.1, 0.1, 0.15]),
-        "NE": np.array([0.1, 0.15, 0.2, 0.2]),
+        "NE": np.array([0.1, uptake_hpc, uptake_pfc, 0.2]),
         "5HT": np.array([0.02, 0.03, 0.02, 0.03]),
-        "ACh": np.array([0.1, 0.15, 0.15, 0.1]),
+        "ACh": np.array([0.1, uptake_hpc, uptake_pfc, 0.1]),
     }
 
     for nt in conc:
         M = L - np.diag(uptake[nt])
         A = I - (dt / 2) * M
         B = I + (dt / 2) * M
-        synth = np.full(4, 0.01 if not is_idle else 0.03)
-        S = synth + release[nt] * mag
+        # R 控制合成速率（疲惫时合成慢）
+        synth_rate = 0.01 if not is_idle else 0.03
+        synth = np.full(4, synth_rate * R)
+        # 疲惫时刺激爆发更猛（去抑制）：同一个 spike，海马/杏仁核释放更大
+        # 系数 0.35（不是 0.6）：避免疲惫时饱和到 1.0，保留动态范围
+        burst_boost = 1.0 + fatigue * 0.35
+        S = synth + release[nt] * mag * burst_boost
         conc[nt] = np.clip(np.linalg.solve(A, B @ conc[nt] + dt * S), 0.0, 1.0)
 
-    return {"conc": conc}
+    # 紧张性 DA 基线（低通滤波：只认缓慢变化，无视瞬时突刺）
+    # α 由时间步长决定：半衰期 T_HALF，α = 1 − exp(−Δt/T_HALF)
+    # 默认 T_HALF=30 分钟（1800s），Δt=1 秒/tick → α≈0.00056
+    # 如果 tick 间隔变了，α 自动跟着变——不是拍死的常数
+    T_HALF_SECONDS = 1800.0
+    TICK_SECONDS = 1.0
+    alpha_tonic = 1.0 - np.exp(-TICK_SECONDS / T_HALF_SECONDS)
+    da_tonic = snap.get("da_tonic", np.full(4, 0.3)).copy()
+    da_tonic = (1.0 - alpha_tonic) * da_tonic + alpha_tonic * conc["DA"]
+
+    return {"conc": conc, "da_tonic": da_tonic}
 
 
 # ================================================================
@@ -377,10 +407,13 @@ def layer_3_structural(spike, gating, concs, snap):
         wp *= 0.98
 
     # W_p 的长期行为：每 tick 都衰减 + 每 tick 都恢复
-    # 平衡点 W* = recovery / (1−decay) = 0.0013 / 0.002 ≈ 0.65
-    # 关键：衰减必须每 tick 发生，否则恢复会变成线性增长（永远不会平衡）
+    # 恢复速率读【紧张性 DA 基线】（不是瞬时突刺，不是 R）
+    # 正常 DA_tonic≈0.3 时 recovery≈0.0013 → 平衡点 0.65
+    da_tonic = snap.get("da_tonic", np.full(4, 0.3))
+    da_tonic_hpc = float(da_tonic[1])
+    recovery = 0.0043 * da_tonic_hpc
     wp *= 0.998
-    wp = min(1.0, wp + 0.0013)
+    wp = min(1.0, wp + recovery)
     wp = max(0.0, wp)
 
     impact = 0.0
@@ -410,22 +443,22 @@ def layer_4_effector(spike, concs, mood, snap):
 # ================================================================
 # 主循环（全局时钟）
 # ================================================================
-def tick(bus, inputs):
+def tick(bus, inputs, enable_feedback=True):
     snap = bus.snapshot()
     is_idle = len(inputs) == 0
 
     # L0：资源计算（含 L3 回写）
-    R = layer_0_resource(snap, bus.tick)
+    R = layer_0_resource(snap, bus.tick, use_memory=enable_feedback)
 
     gating = layer_1_5_gating(inputs, snap, bus)
     spikes = layer_1_microcircuit(gating, snap, bus)
-    concs = layer_2_pde(spikes["spike"], snap, is_idle)
+    concs = layer_2_pde(spikes["spike"], snap, is_idle, R)
     structural = layer_3_structural(spikes["spike"], gating, concs, snap)
     action = layer_4_effector(spikes["spike"], concs, structural["mood"], snap)
 
     # L4 → L1.5 自我感知回写：把输出变成下一轮的输入
     self_input = 0.0
-    if action["action"] == "speak":
+    if enable_feedback and action["action"] == "speak":
         self_input = action.get("intensity", 0.5)
 
     # 边权重更新（NMDA 巧合，乘性饱和）
@@ -455,6 +488,7 @@ def tick(bus, inputs):
         "spike": spikes["spike"],
         "refractory": spikes["refractory"],
         "conc": concs["conc"],
+        "da_tonic": concs["da_tonic"],
         "W_p": structural["W_p"],
         "s_traj": structural["s_traj"],
         "mood": structural["mood"],
