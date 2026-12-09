@@ -108,6 +108,7 @@ class GlobalBus:
             # L0
             "external": 0.0,
             "is_idle": True,
+            "R": 1.0,          # 资源水平（0~1）
             # L1.5
             "gated_signal": 0.0,
             "gating_channel_a": 0.0,
@@ -128,6 +129,9 @@ class GlobalBus:
             "prediction_gain": 1.0,
             # L4
             "action": "silent",
+            # L4 → L1.5 自我感知回写（说出去的话会变成下一轮输入）
+            "self_input": 0.0,
+            "last_action": None,
         }
         self.system_volatility = 0.0
         self.volatility_alpha = 0.2
@@ -164,6 +168,32 @@ class GlobalBus:
             (1 - self.volatility_alpha) * self.system_volatility
             + self.volatility_alpha * semantic_pe
         )
+
+
+# ================================================================
+# L0 源与环境（R 的计算，含 L3 → L0 回写）
+# ================================================================
+def layer_0_resource(snap, tick_index=0, cycle_ticks=1000):
+    """资源 R = 基础水平 − token 压力 − 负性记忆消耗。
+
+    L3 → L0 回写：持续活跃的负性记忆会消耗资源（焦虑让人更容易累）。
+    """
+    base = 1.0
+
+    # 1. 昼夜节律（简化：用 tick 模拟一个缓慢周期）
+    circadian = 0.9 + 0.1 * np.sin(2 * np.pi * tick_index / cycle_ticks)
+    base *= circadian
+
+    # 2. token/上下文压力（v0 用点火密度代理）
+    # 3. L3 → L0：负性记忆的持续消耗
+    #    R = base − α·Σ(W_p · negativity)
+    negativity = sum(
+        m.get("W_p", 0.5) * max(0.0, -m.get("valence", 0.0))
+        for m in snap.get("memories", [])
+    )
+    r = base - 0.02 * negativity
+
+    return max(0.0, min(1.0, r))
 
 
 # ================================================================
@@ -233,6 +263,12 @@ def layer_1_5_gating(inputs, snap, bus, priors=None):
 
     # ---- 汇合 ----
     total = min(1.0, channel_a + channel_b)
+
+    # L4 → L1.5：自我感知回写（自己刚说的话也是输入）
+    self_echo = float(snap.get("self_input", 0.0))
+    if self_echo > 0:
+        total = min(1.0, total + self_echo * 0.3)
+
     if semantic_pe > 0:
         total *= (1.0 + (semantic_pe + valence_pe)) * bus.state["prediction_gain"]
 
@@ -378,11 +414,19 @@ def tick(bus, inputs):
     snap = bus.snapshot()
     is_idle = len(inputs) == 0
 
+    # L0：资源计算（含 L3 回写）
+    R = layer_0_resource(snap, bus.tick)
+
     gating = layer_1_5_gating(inputs, snap, bus)
     spikes = layer_1_microcircuit(gating, snap, bus)
     concs = layer_2_pde(spikes["spike"], snap, is_idle)
     structural = layer_3_structural(spikes["spike"], gating, concs, snap)
     action = layer_4_effector(spikes["spike"], concs, structural["mood"], snap)
+
+    # L4 → L1.5 自我感知回写：把输出变成下一轮的输入
+    self_input = 0.0
+    if action["action"] == "speak":
+        self_input = action.get("intensity", 0.5)
 
     # 边权重更新（NMDA 巧合，乘性饱和）
     # 注意：v0 的 L1 是全局的（没有节点级），所以"哪个节点放电"是简化映射：
@@ -400,6 +444,9 @@ def tick(bus, inputs):
     bus.update({
         "external": gating["gated_signal"],
         "is_idle": is_idle,
+        "R": R,
+        "self_input": self_input,
+        "last_action": action["action"],
         "gated_signal": gating["gated_signal"],
         "gating_channel_a": gating["channel_a"],
         "gating_channel_b": gating["channel_b"],
@@ -415,7 +462,7 @@ def tick(bus, inputs):
         "action": action["action"],
     })
     return {"gating": gating, "spikes": spikes, "concs": concs,
-            "structural": structural, "action": action}
+            "structural": structural, "action": action, "R": R}
 
 
 # ================================================================
@@ -428,7 +475,7 @@ def self_test():
     ]
 
     log = {"action": [], "gated": [], "channel_a": [], "channel_b": [],
-           "mood": [], "wp": [], "volatility": []}
+           "mood": [], "wp": [], "volatility": [], "R": [], "self_input": []}
 
     for t in range(80):
         inputs = []
@@ -451,6 +498,8 @@ def self_test():
         log["mood"].append(bus.state["mood"])
         log["wp"].append(bus.state["W_p"])
         log["volatility"].append(bus.system_volatility)
+        log["R"].append(out["R"])
+        log["self_input"].append(bus.state["self_input"])
 
     print("=" * 60)
     print("NGMS 六层核心 — 自检")
@@ -460,8 +509,10 @@ def self_test():
     print(f"tick 40（日志报错）: channel_a={log['channel_a'][40]:.3f}, "
           f"channel_b={log['channel_b'][40]:.3f}")
     print(f"action: {'speak' if 'speak' in log['action'] else 'silent'}")
+    print(f"最终 R: {log['R'][-1]:.3f}")
     print(f"最终 volatility: {log['volatility'][-1]:.3f}")
     print(f"最终 W_p: {log['wp'][-1]:.3f}")
+    print(f"自我感知回写（speak 后）: {max(log['self_input']):.3f}")
 
     checks = [
         ("六层可运行", len(log["action"]) == 80),
@@ -469,6 +520,8 @@ def self_test():
         ("门控通道 B 工作", log["channel_b"][40] > 0.1),
         ("内感受正常时静默", log["channel_b"][20] < 0.1),
         ("预测编码轴在动", max(log["volatility"]) > 0),
+        ("L0 资源 R 在动", 0.0 < log["R"][-1] < 1.0),
+        ("L4→L1.5 自我感知回写", max(log["self_input"]) > 0),
     ]
     print()
     for name, ok in checks:
