@@ -27,6 +27,79 @@ os.makedirs(OUT, exist_ok=True)
 
 
 # ================================================================
+# 三态控制器（Schmitt Trigger + 冷却）
+# ================================================================
+class TriStateController:
+    """双阈值滞回 + 冷却：防止阈值附近抖动。
+
+    state: -1（阻断/现实检验）/ 0（维持）/ +1（促进/探索）
+    """
+
+    def __init__(self, threshold=0.5, hysteresis=0.1, cooldown_ticks=3):
+        self.threshold = threshold
+        self.hysteresis = hysteresis
+        self.cooldown_ticks = cooldown_ticks
+        self.state = 0
+        self.cooldown = 0
+
+    def update(self, activation):
+        if self.cooldown > 0:
+            self.cooldown -= 1
+            return self.state
+
+        upper = self.threshold + self.hysteresis
+        lower = -self.threshold - self.hysteresis
+
+        if self.state <= 0 and activation > upper:
+            self.state = 1
+            self.cooldown = self.cooldown_ticks
+        elif self.state >= 0 and activation < lower:
+            self.state = -1
+            self.cooldown = self.cooldown_ticks
+        # 回中带内保持原状态
+
+        return self.state
+
+    def gain(self):
+        """三态 → 当前 tick 的计算增益（瞬态，不改持久状态）。"""
+        return {1: 1.5, 0: 1.0, -1: 0.0}[self.state]
+
+
+# ================================================================
+# 边权重（NMDA 巧合探测器，乘性饱和）
+# ================================================================
+class EdgeWeights:
+    """图边权重：前级放电 + 后级去极化 → LTP（乘性）；否则 LTD。"""
+
+    def __init__(self, n=8, init=0.1):
+        self.w = np.full((n, n), init, dtype=float)
+        np.fill_diagonal(self.w, 0.0)
+        self.max_w = 1.0
+        self.lr = 0.05
+
+    def update(self, pre_fired, post_depolarized):
+        """一个 tick 的边更新。
+
+        pre_fired: bool 数组（每个节点是否放电）
+        post_depolarized: bool 数组（每个节点是否去极化）
+        """
+        for i in range(len(pre_fired)):
+            for j in range(len(post_depolarized)):
+                if i == j:
+                    continue
+                if pre_fired[i] and post_depolarized[j]:
+                    # LTP：乘性饱和（越接近 max，增量越小）
+                    self.w[i, j] += self.lr * (self.max_w - self.w[i, j])
+                else:
+                    # LTD：指数弱化
+                    self.w[i, j] *= 0.99
+
+    def path_cost(self, i, j):
+        """最适路径的成本：突触阻力（不是几何距离）。"""
+        return 1.0 / (self.w[i, j] + 0.01)
+
+
+# ================================================================
 # 全局总线（唯一状态持有者 + 共享波动率）
 # ================================================================
 class GlobalBus:
@@ -56,9 +129,10 @@ class GlobalBus:
             # L4
             "action": "silent",
         }
-        # 预测编码轴：共享波动率
         self.system_volatility = 0.0
         self.volatility_alpha = 0.2
+        self.tri_state = TriStateController(threshold=0.1, hysteresis=0.05)
+        self.edges = EdgeWeights(n=4)
         self.tick = 0
 
     def snapshot(self):
@@ -78,6 +152,12 @@ class GlobalBus:
             else:
                 self.state[key] = value
         self.tick += 1
+
+    def update_volatility(self, semantic_pe):
+        self.system_volatility = (
+            (1 - self.volatility_alpha) * self.system_volatility
+            + self.volatility_alpha * semantic_pe
+        )
 
     def update_volatility(self, semantic_pe):
         self.system_volatility = (
@@ -171,25 +251,36 @@ def layer_1_5_gating(inputs, snap, bus, priors=None):
 
 
 # ================================================================
-# L1 瞬态微环路（点火/不应期）
+# L1 瞬态微环路（点火/不应期 + 三态滞回）
 # ================================================================
-def layer_1_microcircuit(gating, snap):
+def layer_1_microcircuit(gating, snap, bus):
+    """池 A：漏电 → 求和 → 三态判定 → 点火。
+
+    三态（+1/0/-1）只决定"本 tick 的计算增益"，不改持久状态。
+    """
     sal = snap["salience"] * 0.85
     ev = snap["evidence"] * 0.85 + gating["gated_signal"] * 0.8
 
     ne_hpc = float(snap["conc"]["NE"][1])
     threshold = 0.5 / (1.0 + 2.0 * ne_hpc)
 
+    # 三态判定（滞回 + 冷却）
+    activation = ev - threshold
+    state = bus.tri_state.update(activation)
+    gain = bus.tri_state.gain()
+
     spike = None
     refractory = snap["refractory"]
     if refractory > 0:
         refractory -= 1
-    elif ev > threshold:
-        spike = {"magnitude": min(1.0, ev), "valence": 0.0}
+    elif state == 1 and ev > threshold:
+        # 只有 +1（促进）状态才点火；gain 是放大倍数
+        spike = {"magnitude": min(1.0, ev * gain), "valence": 0.0}
         ev = 0.0
         refractory = 3
 
-    return {"salience": sal, "evidence": ev, "spike": spike, "refractory": refractory}
+    return {"salience": sal, "evidence": ev, "spike": spike,
+            "refractory": refractory, "tri_state": state, "gain": gain}
 
 
 # ================================================================
@@ -246,9 +337,13 @@ def layer_3_structural(spike, gating, concs, snap):
         mag = spike["magnitude"]
         amp = mag * wp
         s_traj += amp * 0.1
+        # 冻结（化石化）：W_p 随写入缓慢衰减（独立于三态）
         wp *= 0.98
 
+    # W_p 的长期行为：独立连续衰减 + R 驱动恢复
+    # 注意：三态的 -1 不直接改 W_p，它只切断瞬态增益
     wp = min(1.0, wp + 0.002)
+    wp = max(0.0, wp)
 
     impact = 0.0
     if spike:
@@ -282,10 +377,19 @@ def tick(bus, inputs):
     is_idle = len(inputs) == 0
 
     gating = layer_1_5_gating(inputs, snap, bus)
-    spikes = layer_1_microcircuit(gating, snap)
+    spikes = layer_1_microcircuit(gating, snap, bus)
     concs = layer_2_pde(spikes["spike"], snap, is_idle)
     structural = layer_3_structural(spikes["spike"], gating, concs, snap)
     action = layer_4_effector(spikes["spike"], concs, structural["mood"], snap)
+
+    # 边权重更新（NMDA 巧合，乘性饱和）
+    pre = np.zeros(4, dtype=bool)
+    post = np.zeros(4, dtype=bool)
+    if spikes["spike"]:
+        pre[0] = True  # 源节点放电
+        post[1] = float(snap["conc"]["NE"][1]) > 0.3  # 海马去极化
+        post[3] = float(snap["conc"]["NE"][3]) > 0.3  # 杏仁核去极化
+    bus.edges.update(pre, post)
 
     bus.update({
         "external": gating["gated_signal"],
