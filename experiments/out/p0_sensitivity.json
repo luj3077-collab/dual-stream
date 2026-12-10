@@ -1,0 +1,372 @@
+{
+  "base": {
+    "hours": 2000.0,
+    "n_evt": 100,
+    "query_every": 50.0,
+    "query_k": 5,
+    "theta": 0.2,
+    "imp_dist": "uniform",
+    "n_seeds": 10,
+    "target": 0.5,
+    "hi_threshold": 0.6,
+    "tier_base": [
+      6.0,
+      100.0,
+      500.0
+    ],
+    "alpha_imp": 2.0
+  },
+  "regression": {
+    "three_no_recall": 1.195863394389449,
+    "three_ext_uniform": 1.4329970813968858,
+    "delta": 0.2371336870074366,
+    "ci": [
+      0.19058531422244773,
+      0.28433432528466596
+    ]
+  },
+  "sweeps": {
+    "theta": {
+      "label": "检索门限 theta",
+      "rows": [
+        {
+          "value": 0.15,
+          "no_recall": 1.195863394389449,
+          "external": 1.3373833701906495,
+          "delta": 0.14151997580120043,
+          "lo": 0.07909060742822094,
+          "hi": 0.2091728839370045,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 0.2,
+          "no_recall": 1.195863394389449,
+          "external": 1.4329970813968858,
+          "delta": 0.2371336870074366,
+          "lo": 0.19058531422244773,
+          "hi": 0.28433432528466596,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 0.3,
+          "no_recall": 1.195863394389449,
+          "external": 1.5385333602108502,
+          "delta": 0.34266996582140113,
+          "lo": 0.31312409761789806,
+          "hi": 0.37267900059675685,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 0.4,
+          "no_recall": 1.195863394389449,
+          "external": 1.5130451917534014,
+          "delta": 0.3171817973639523,
+          "lo": 0.2933141214330166,
+          "hi": 0.3401167648210927,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 0.5,
+          "no_recall": 1.195863394389449,
+          "external": 1.3982632261415202,
+          "delta": 0.20239983175207107,
+          "lo": 0.17687028138959648,
+          "hi": 0.22680802678037393,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 0.6,
+          "no_recall": 1.195863394389449,
+          "external": 1.2988291528481555,
+          "delta": 0.10296575845870659,
+          "lo": 0.08691318885747641,
+          "hi": 0.11873844483337985,
+          "passable": true,
+          "significant": true
+        }
+      ]
+    },
+    "n_evt": {
+      "label": "事件数",
+      "rows": [
+        {
+          "value": 30,
+          "no_recall": 1.1553420533048242,
+          "external": 1.81463385305926,
+          "delta": 0.6592917997544356,
+          "lo": 0.43000510292502847,
+          "hi": 0.9249203278481637,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 50,
+          "no_recall": 1.1965375639661349,
+          "external": 1.6024220441404444,
+          "delta": 0.40588448017430956,
+          "lo": 0.3143810002632832,
+          "hi": 0.508621293243013,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 100,
+          "no_recall": 1.195863394389449,
+          "external": 1.4329970813968858,
+          "delta": 0.2371336870074366,
+          "lo": 0.19058531422244773,
+          "hi": 0.28433432528466596,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 200,
+          "no_recall": 1.1800884378024437,
+          "external": 1.3004045781604066,
+          "delta": 0.12031614035796315,
+          "lo": 0.0945889932463471,
+          "hi": 0.1541749212001728,
+          "passable": true,
+          "significant": true
+        }
+      ]
+    },
+    "query_k": {
+      "label": "每批查询数",
+      "rows": [
+        {
+          "value": 1,
+          "no_recall": 1.195863394389449,
+          "external": 1.2534232863185086,
+          "delta": 0.05755989192905957,
+          "lo": 0.027658688901584662,
+          "hi": 0.08752505116647387,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 2,
+          "no_recall": 1.195863394389449,
+          "external": 1.2678188144760782,
+          "delta": 0.07195542008662906,
+          "lo": 0.03889424206955691,
+          "hi": 0.10205694668280083,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 3,
+          "no_recall": 1.195863394389449,
+          "external": 1.3745784594391395,
+          "delta": 0.1787150650496903,
+          "lo": 0.1305744947036118,
+          "hi": 0.22312875144246805,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 5,
+          "no_recall": 1.195863394389449,
+          "external": 1.4329970813968858,
+          "delta": 0.2371336870074366,
+          "lo": 0.19058531422244773,
+          "hi": 0.28433432528466596,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 8,
+          "no_recall": 1.195863394389449,
+          "external": 1.5491882716760783,
+          "delta": 0.35332487728662904,
+          "lo": 0.24968911728211998,
+          "hi": 0.44982244914416875,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 12,
+          "no_recall": 1.195863394389449,
+          "external": 1.6401918045239596,
+          "delta": 0.4443284101345105,
+          "lo": 0.316033709128848,
+          "hi": 0.5658873238740308,
+          "passable": true,
+          "significant": true
+        }
+      ]
+    },
+    "query_every": {
+      "label": "查询间隔(小时)",
+      "rows": [
+        {
+          "value": 10.0,
+          "no_recall": 1.195863394389449,
+          "external": 2.060015057190115,
+          "delta": 0.8641516628006652,
+          "lo": 0.727349515218831,
+          "hi": 1.0210050063782048,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 25.0,
+          "no_recall": 1.195863394389449,
+          "external": 1.5657937464516092,
+          "delta": 0.36993035206216,
+          "lo": 0.30616149178078395,
+          "hi": 0.43603968362733425,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 50.0,
+          "no_recall": 1.195863394389449,
+          "external": 1.4329970813968858,
+          "delta": 0.2371336870074366,
+          "lo": 0.19058531422244773,
+          "hi": 0.28433432528466596,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 100.0,
+          "no_recall": 1.195863394389449,
+          "external": 1.3122881930861257,
+          "delta": 0.11642479869667662,
+          "lo": 0.08394770854131793,
+          "hi": 0.15265427434900475,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 200.0,
+          "no_recall": 1.195863394389449,
+          "external": 1.2341516983843224,
+          "delta": 0.03828830399487326,
+          "lo": 0.020319997554823947,
+          "hi": 0.05493378149138612,
+          "passable": true,
+          "significant": true
+        }
+      ]
+    },
+    "hours": {
+      "label": "模拟总时长(小时)",
+      "rows": [
+        {
+          "value": 1000.0,
+          "no_recall": 1.1958633943894483,
+          "external": 1.3122881930861232,
+          "delta": 0.11642479869667496,
+          "lo": 0.0839477085413178,
+          "hi": 0.15265427434900056,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 2000.0,
+          "no_recall": 1.195863394389449,
+          "external": 1.4329970813968858,
+          "delta": 0.2371336870074366,
+          "lo": 0.19058531422244773,
+          "hi": 0.28433432528466596,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": 4000.0,
+          "no_recall": 1.1958633943894488,
+          "external": 1.5687304530882427,
+          "delta": 0.37286705869879394,
+          "lo": 0.3096561010391403,
+          "hi": 0.4377656455597692,
+          "passable": true,
+          "significant": true
+        }
+      ]
+    },
+    "imp_dist": {
+      "label": "重要性分布",
+      "rows": [
+        {
+          "value": "uniform",
+          "no_recall": 1.195863394389449,
+          "external": 1.4329970813968858,
+          "delta": 0.2371336870074366,
+          "lo": 0.19058531422244773,
+          "hi": 0.28433432528466596,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": "beta_mid",
+          "no_recall": 1.2346895337091197,
+          "external": 1.4416411114754812,
+          "delta": 0.20695157776636144,
+          "lo": 0.15405440460343728,
+          "hi": 0.2718795872853918,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": "beta_hi",
+          "no_recall": 1.112721109856052,
+          "external": 1.418205123248073,
+          "delta": 0.3054840133920208,
+          "lo": 0.24121144983257098,
+          "hi": 0.3813117160230353,
+          "passable": true,
+          "significant": true
+        },
+        {
+          "value": "bimodal",
+          "no_recall": 1.3607311347240738,
+          "external": 2.202338420899717,
+          "delta": 0.841607286175643,
+          "lo": 0.6896075319088678,
+          "hi": 0.9937756906873424,
+          "passable": true,
+          "significant": true
+        }
+      ]
+    }
+  },
+  "summary": {
+    "theta": {
+      "n_ok": 6,
+      "n_total": 6,
+      "label": "检索门限 theta"
+    },
+    "n_evt": {
+      "n_ok": 4,
+      "n_total": 4,
+      "label": "事件数"
+    },
+    "query_k": {
+      "n_ok": 6,
+      "n_total": 6,
+      "label": "每批查询数"
+    },
+    "query_every": {
+      "n_ok": 5,
+      "n_total": 5,
+      "label": "查询间隔(小时)"
+    },
+    "hours": {
+      "n_ok": 3,
+      "n_total": 3,
+      "label": "模拟总时长(小时)"
+    },
+    "imp_dist": {
+      "n_ok": 4,
+      "n_total": 4,
+      "label": "重要性分布"
+    }
+  }
+}

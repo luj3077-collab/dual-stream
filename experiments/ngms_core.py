@@ -100,6 +100,172 @@ class EdgeWeights:
 
 
 # ================================================================
+# L3 记忆对象（每条记忆带自己的膜电位状态）
+# ================================================================
+class Memory:
+    """一条长时程记忆。
+
+    它不只是"内容"——它有自己的膜电位、阈值、漏电、地区归属。
+    提取不是查表，是给它的膜电位灌电流，够高才点火。
+
+    兼容字典访问（`m["valence"]` / `m.get("W_p")`），
+    这样旧实验里传 plain dict 的代码不用改。
+    """
+
+    __slots__ = ("embedding", "valence", "W_p", "region", "tier",
+                 "salience", "w_ij", "membrane_potential", "threshold",
+                 "leak", "last_recall", "n_recall")
+
+    def __init__(self, embedding, valence=0.0, W_p=0.7, region=1,
+                 tier=None, salience=0.5, w_ij=0.5, threshold=0.5,
+                 leak=0.15, last_recall=0.0):
+        self.embedding = np.asarray(embedding, dtype=float)
+        self.valence = float(valence)
+        self.W_p = float(W_p)
+        self.region = int(region)          # 属于 L2 哪个隔室（1=海马）
+        self.tier = tier                   # 时间尺度档位
+        self.salience = float(salience)
+        self.w_ij = float(w_ij)            # 索引强度（海马→皮层边权）
+        self.membrane_potential = 0.0
+        self.threshold = float(threshold)
+        self.leak = float(leak)
+        self.last_recall = float(last_recall)
+        self.n_recall = 0
+
+    # ---- 兼容字典接口 ----
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+    def __setitem__(self, key, value):
+        setattr(self, key, value)
+
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+    def __repr__(self):
+        return (f"Memory(v={self.valence:+.2f}, W_p={self.W_p:.2f}, "
+                f"Vm={self.membrane_potential:.2f}, n_recall={self.n_recall})")
+
+
+def _cosine(a, b):
+    na, nb = np.linalg.norm(a), np.linalg.norm(b)
+    if na < 1e-9 or nb < 1e-9:
+        return 0.0
+    return float(np.dot(a, b) / (na * nb))
+
+
+def recall(query_embedding, snap, tick_index=0, gain_nt="ACh", region=1):
+    """检索：线索 → L1 LIF 膜电位积分 → 点火 = 想起来。
+
+    三层各出一份力量，谁都不越界：
+      L3  提供索引强度 w_ij（海马到皮层的边）
+      L2  提供局部增益（该地区该递质的浓度）
+      L1  提供动力学（积分、漏电、击穿阈值、复位）
+
+    返回被点火的记忆列表 [(mem, Vm_peak), ...]。
+    """
+    if query_embedding is None:
+        return []
+
+    memories = snap.get("memories", [])
+    ach = snap["conc"].get(gain_nt, np.full(4, 0.3))
+    local_gain = float(np.asarray(ach)[region])
+    recalled = []
+
+    for mem in memories:
+        cos = _cosine(np.asarray(query_embedding, dtype=float),
+                      np.asarray(mem["embedding"], dtype=float))
+        if cos <= 0.0:
+            # 完全不对路的线索不给电流，但膜电位仍漏电
+            vm = float(mem.get("membrane_potential", 0.0))
+            mem["membrane_potential"] = vm * (1.0 - float(mem.get("leak", 0.15)))
+            continue
+
+        w_ij = float(mem.get("w_ij", 0.5))
+        leak = float(mem.get("leak", 0.15))
+        threshold = float(mem.get("threshold", 0.5))
+        vm_prev = float(mem.get("membrane_potential", 0.0))
+
+        # 漏电 + 输入电流（语义相似度 × 局部递质增益 × 索引强度）
+        current = cos * local_gain * w_ij
+        vm = vm_prev * (1.0 - leak) + current
+        mem["membrane_potential"] = vm
+
+        if vm > threshold:
+            mem["membrane_potential"] = 0.0          # 点火后复位
+            mem["n_recall"] = int(mem.get("n_recall", 0)) + 1
+            mem["last_recall"] = float(tick_index)
+            # 再巩固：被提取过的记忆进入不稳定期（W_p 变软），salience 抬升
+            mem["W_p"] = float(np.clip(float(mem.get("W_p", 0.7)) * 0.97, 0.0, 1.0))
+            mem["salience"] = float(np.clip(float(mem.get("salience", 0.5)) + 0.05, 0.0, 1.0))
+            recalled.append((mem, vm))
+
+    return recalled
+
+
+# ================================================================
+# L3 持久化（让系统有"昨天"）
+# ================================================================
+class Brain:
+    """记忆图快照：把 L3 的内容 + 总线状态落盘。
+
+    存的是"突触权重与记忆状态"，不是某条记忆的静态档案；
+    读回来之后再跑，是在这张拓扑上继续做动态重建。
+    """
+
+    VERSION = 1
+
+    def __init__(self, bus=None):
+        self.version = self.VERSION
+        self.tick = 0
+        self.memories = []
+        self.edges = None
+        self.W_p = 0.7
+        self.mood = 0.0
+        self.s_traj = 0.0
+        self.saved_at = None
+        if bus is not None:
+            self.capture(bus)
+
+    def capture(self, bus):
+        import time
+        self.tick = int(bus.tick)
+        self.memories = list(bus.state.get("memories", []))
+        self.edges = bus.edges.w.copy()
+        self.W_p = float(bus.state.get("W_p", 0.7))
+        self.mood = float(bus.state.get("mood", 0.0))
+        self.s_traj = float(bus.state.get("s_traj", 0.0))
+        self.saved_at = time.time()
+        return self
+
+    def save(self, path):
+        import pickle
+        with open(path, "wb") as f:
+            pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
+        return path
+
+    @classmethod
+    def load(cls, path):
+        import pickle
+        with open(path, "rb") as f:
+            obj = pickle.load(f)
+        if not isinstance(obj, cls):
+            raise TypeError(f"不是 Brain 快照：{type(obj)}")
+        return obj
+
+    def apply_to(self, bus):
+        """把快照装回总线（继续跑）。"""
+        bus.state["memories"] = list(self.memories)
+        bus.state["W_p"] = self.W_p
+        bus.state["mood"] = self.mood
+        bus.state["s_traj"] = self.s_traj
+        if self.edges is not None and bus.edges.w.shape == self.edges.shape:
+            bus.edges.w = self.edges.copy()
+        bus.tick = self.tick
+        return bus
+
+
+# ================================================================
 # 全局总线（唯一状态持有者 + 共享波动率）
 # ================================================================
 class GlobalBus:
@@ -429,15 +595,18 @@ def layer_3_structural(spike, gating, concs, snap):
 # ================================================================
 # L4 效应器
 # ================================================================
-def layer_4_effector(spike, concs, mood, snap):
+def layer_4_effector(spike, concs, mood, snap, recalled=None):
+    """效应器：决定说不说，以及——想起了什么。"""
     if not spike:
-        return {"action": "silent"}
+        return {"action": "silent", "content": []}
     mag = spike["magnitude"]
     impulse = float(concs["conc"]["NE"][3])
     control = float(concs["conc"]["ACh"][2])
+    content = [m for m, _ in (recalled or [])]
     if mag * (1.0 + impulse) > 0.4 + control and mag > 0.5:
-        return {"action": "speak", "intensity": min(1.0, mag)}
-    return {"action": "silent"}
+        return {"action": "speak", "intensity": min(1.0, mag), "content": content}
+    # 没开口，但内部确实想起了东西
+    return {"action": "silent", "content": content}
 
 
 # ================================================================
@@ -451,10 +620,21 @@ def tick(bus, inputs, enable_feedback=True):
     R = layer_0_resource(snap, bus.tick, use_memory=enable_feedback)
 
     gating = layer_1_5_gating(inputs, snap, bus)
+
+    # ---- L3 检索：线索进来 → L1 LIF 膜电位积分 → 点火 = 想起来 ----
+    # 用上一 tick 的 L2 浓度做增益（化学场是慢变量，检索读到的是当前背景）
+    query = None
+    for item in inputs:
+        if item.get("source") == "dialogue":
+            query = np.asarray(item["embedding"], dtype=float)
+            break
+    recalled = recall(query, snap, bus.tick) if query is not None else []
+
     spikes = layer_1_microcircuit(gating, snap, bus)
     concs = layer_2_pde(spikes["spike"], snap, is_idle, R)
     structural = layer_3_structural(spikes["spike"], gating, concs, snap)
-    action = layer_4_effector(spikes["spike"], concs, structural["mood"], snap)
+    action = layer_4_effector(spikes["spike"], concs, structural["mood"], snap,
+                              recalled=recalled)
 
     # L4 → L1.5 自我感知回写：把输出变成下一轮的输入
     self_input = 0.0
@@ -496,7 +676,8 @@ def tick(bus, inputs, enable_feedback=True):
         "action": action["action"],
     })
     return {"gating": gating, "spikes": spikes, "concs": concs,
-            "structural": structural, "action": action, "R": R}
+            "structural": structural, "action": action, "R": R,
+            "recalled": recalled}
 
 
 # ================================================================
@@ -548,6 +729,36 @@ def self_test():
     print(f"最终 W_p: {log['wp'][-1]:.3f}")
     print(f"自我感知回写（speak 后）: {max(log['self_input']):.3f}")
 
+    # ---- 召回：LIF 膜电位累积 → 点火 ----
+    bus2 = GlobalBus()
+    mem_hit = Memory([1.0, 0.0, 0.0, 0.0], valence=-0.3, w_ij=0.9, threshold=0.35)
+    mem_miss = Memory([0.0, 0.0, 0.0, 1.0], valence=0.3, w_ij=0.9, threshold=0.35)
+    bus2.state["memories"] = [mem_hit, mem_miss]
+    recalled_ids = []
+    for _ in range(5):
+        out_r = tick(bus2, [{"id": "clue", "embedding": [1.0, 0.0, 0.0, 0.0],
+                             "length": 18, "valence": 0.0, "source": "dialogue"}])
+        recalled_ids += [id(m) for m, _ in out_r["recalled"]]
+    hit_ok = (id(mem_hit) in recalled_ids) and (id(mem_miss) not in recalled_ids)
+
+    # ---- 持久化 round-trip ----
+    import tempfile
+    tmpdir = tempfile.mkdtemp()
+    brain_path = os.path.join(tmpdir, "ngms_brain.pkl")
+    Brain(bus2).save(brain_path)
+    loaded = Brain.load(brain_path)
+    bus3 = GlobalBus()
+    loaded.apply_to(bus3)
+    persist_ok = (len(bus3.state["memories"]) == len(bus2.state["memories"])
+                  and bus3.tick == bus2.tick
+                  and abs(bus3.state["W_p"] - bus2.state["W_p"]) < 1e-9
+                  and bus3.state["memories"][0].n_recall == mem_hit.n_recall)
+
+    print(f"\n召回：匹配线索点火 {len(recalled_ids)} 次，"
+          f"不匹配的 {'未' if id(mem_miss) not in recalled_ids else ''}点火")
+    print(f"持久化：{brain_path} "
+          f"({os.path.getsize(brain_path)} bytes) → 载回 {len(bus3.state['memories'])} 条记忆")
+
     checks = [
         ("六层可运行", len(log["action"]) == 80),
         ("门控通道 A 工作", log["channel_a"][20] > 0.1),
@@ -556,6 +767,8 @@ def self_test():
         ("预测编码轴在动", max(log["volatility"]) > 0),
         ("L0 资源 R 在动", 0.0 < log["R"][-1] < 1.0),
         ("L4→L1.5 自我感知回写", max(log["self_input"]) > 0),
+        ("L3 召回：LIF 点火", hit_ok),
+        ("L3 持久化 round-trip", persist_ok),
     ]
     print()
     for name, ok in checks:
